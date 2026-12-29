@@ -1,0 +1,722 @@
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { isOutput, partOf, type Bit, type Gate } from '../game/circuit';
+import type { View } from '../game/view';
+import { Bead, Bridges, Lever, PartActor, Pin, Plate, WIRE_Z, WireActor, gear, type Flow } from './actors';
+import { C, Label, Tweens, box, disc, dispose, ease, gateBody, mat, mesh, pegTexture, rod, signal, woodTexture } from './kit';
+import { Layout, type XY } from './layout';
+import { Cover, THINGS, type Thing } from './objects';
+
+export interface StageEvents {
+  flip(i: number): void;
+  connect(a: string, b: string): void;
+  disconnect(to: string): void;
+  tapPin(t: string): void;
+  probe(id: string): void;
+  select(id: string | null): void;
+  removeSelected(): void;
+  movePart(id: string, x: number, y: number): void;
+  removePart(id: string): void;
+  place(type: Gate, at: { x: number; y: number }): void;
+  drag(what: 'pick' | 'snap'): void;
+}
+export interface Rect { x: number; y: number; w: number; h: number }
+
+type Drag =
+  | { kind: 'wire'; from: string; detached: string | null; target: string | null; p: XY; start: XY; moved: boolean; origin: string }
+  | { kind: 'part'; id: string; off: XY; p: XY; start: XY; moved: boolean }
+  | { kind: 'tray'; type: Gate; p: XY; start: XY; moved: boolean };
+
+const TILT = 0.44;
+const BEADS = 360;
+const tmp = new THREE.Vector3();
+
+export class Stage {
+  private renderer: THREE.WebGLRenderer;
+  private scene = new THREE.Scene();
+  private camera = new THREE.PerspectiveCamera(26, 1, 1, 120);
+  private ray = new THREE.Raycaster();
+  private tw = new Tweens();
+  private layout = new Layout();
+  private view: View | null = null;
+  private hole: Rect = { x: 0, y: 0, w: 1, h: 1 };
+  private root = new THREE.Group();
+  private bench = new THREE.Group();
+  private decor = new THREE.Group();
+  private gears: { g: THREE.Object3D; v: number }[] = [];
+  private levers: Lever[] = [];
+  private links: THREE.Mesh[] = [];
+  private lampLinks = new Map<string, THREE.Mesh>();
+  private lamps = new Map<string, { thing: Thing; cover: Cover; holder: THREE.Group }>();
+  private parts = new Map<string, PartActor>();
+  private pins = new Map<string, Pin>();
+  private wires = new Map<string, WireActor>();
+  private beads = new Map<string, Bead>();
+  private bridges: Bridges | null = null;
+  private plates: Plate[] = [];
+  private cross = new THREE.Group();
+  private temp: WireActor;
+  private ghost: THREE.Object3D | null = null;
+  private current: THREE.InstancedMesh;
+  private confetti: { mesh: THREE.InstancedMesh; p: { x: THREE.Vector3; v: THREE.Vector3; r: THREE.Euler; s: number }[]; t: number } | null = null;
+  private drag: Drag | null = null;
+  private key = '';
+  private time = 0;
+  private last = 0;
+  private boost = 0;
+  private tick = 0;
+  private slow = 0;
+  private weak = 0;
+  private stale = true;
+  private frame = 0;
+  private built = '';
+  private wood: THREE.Texture;
+  private peg: THREE.Texture;
+  calm = false;
+
+  constructor(private canvas: HTMLCanvasElement, private ev: StageEvents) {
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    this.renderer.setPixelRatio(Math.min(2, devicePixelRatio));
+    this.renderer.toneMapping = THREE.NeutralToneMapping;
+    this.renderer.toneMappingExposure = 1.02;
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.autoUpdate = false;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.calm = this.tw.calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    const s = this.scene;
+    s.background = new THREE.Color('#5f3a1c');
+    const pm = new THREE.PMREMGenerator(this.renderer);
+    s.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
+    s.environmentIntensity = 0.42;
+    s.add(new THREE.HemisphereLight('#fff4e0', '#8a6a4a', 1.15));
+    const sun = new THREE.DirectionalLight('#fff0d6', 2.5);
+    sun.position.set(-7, 8, 15);
+    sun.castShadow = true;
+    sun.shadow.mapSize.setScalar(2048);
+    Object.assign(sun.shadow.camera, { left: -12, right: 12, top: 9, bottom: -9, near: 2, far: 40 });
+    sun.shadow.normalBias = 0.03;
+    sun.shadow.radius = 4;
+    s.add(sun, this.root);
+    this.root.add(this.decor, this.bench);
+
+    const table = woodTexture('#8d5a30', '#4c2a10', 6);
+    table.repeat.set(9, 6.6);
+    const t = mesh(new THREE.PlaneGeometry(222, 150), new THREE.MeshStandardMaterial({ map: table, roughness: 0.75 }), 0, 0, -0.62);
+    t.castShadow = false;
+    s.add(t);
+    this.wood = woodTexture('#edc588', '#a8672a', 1);
+    this.peg = pegTexture();
+
+    this.temp = new WireActor(this.tw, 0.1);
+    this.temp.group.visible = false;
+    const x = new Label(0.5, 0.5, 118).text('×', '#ffffff');
+    x.position.z = 0.08;
+    this.cross.add(disc(0.34, 0.12, mat(C.coral, { rough: 0.35 })), x);
+    this.cross.visible = false;
+    this.current = new THREE.InstancedMesh(new THREE.SphereGeometry(0.085, 10, 8), new THREE.MeshBasicMaterial({ color: '#fffbe8', toneMapped: false }), BEADS);
+    this.current.count = 0;
+    this.current.frustumCulled = false;
+    this.root.add(this.temp.group, this.cross, this.current);
+
+    canvas.addEventListener('pointerdown', this.down);
+    canvas.addEventListener('pointermove', this.move);
+    canvas.addEventListener('pointerup', this.up);
+    canvas.addEventListener('pointercancel', this.cancel);
+    this.frame = requestAnimationFrame(this.loop);
+  }
+
+  destroy() {
+    cancelAnimationFrame(this.frame);
+    this.renderer.dispose();
+  }
+
+  /** Immagini dei pezzi per la cassetta e il quaderno, disegnate con gli stessi modelli. */
+  static thumbs(): Record<Gate, string> {
+    const r = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+    r.setSize(300, 180);
+    r.toneMapping = THREE.NeutralToneMapping;
+    const cam = new THREE.PerspectiveCamera(14.8, 300 / 180, 0.1, 50);
+    cam.position.set(0, -2.6, 5.9);
+    cam.lookAt(0, 0, 0.1);
+    const out = {} as Record<Gate, string>;
+    for (const g of ['AND', 'OR', 'NOT', 'NAND'] as Gate[]) {
+      const s = new THREE.Scene();
+      const sun = new THREE.DirectionalLight('#fff4e0', 2.6);
+      sun.position.set(-3, 4, 6);
+      s.add(new THREE.HemisphereLight('#ffffff', '#b89a78', 2), sun, gateBody(g));
+      const m = mat('#24474b', { rough: 0.5 });
+      for (const y of g === 'NOT' ? [0] : [0.4, -0.4]) s.add(rod(new THREE.Vector3(-1.2, y, 0.3), new THREE.Vector3(-0.7, y, 0.3), 0.075, m));
+      s.add(rod(new THREE.Vector3(0.7, 0, 0.3), new THREE.Vector3(1.2, 0, 0.3), 0.075, m));
+      r.render(s, cam);
+      out[g] = r.domElement.toDataURL('image/png');
+    }
+    r.dispose();
+    r.forceContextLoss();
+    return out;
+  }
+
+  // ---------- inquadratura ----------
+  setHole(h: Rect) {
+    this.hole = h;
+    this.fit();
+  }
+  private fit() {
+    const vw = innerWidth, vh = innerHeight, h = this.hole;
+    if (h.w < 40 || h.h < 40) return;
+    this.renderer.setSize(vw, vh, false);
+    this.camera.aspect = vw / vh;
+    this.layout.resize((h.w / h.h) * Math.cos(TILT));
+    const { W, H } = this.layout;
+    const sig = W.toFixed(2);
+    const corners = [[-W / 2, -H / 2, 0], [W / 2, -H / 2, 0], [-W / 2, H / 2, 0], [W / 2, H / 2, 0]].map(([x, y, z]) => new THREE.Vector3(x, y, z));
+    this.camera.clearViewOffset();
+    const measure = (d: number) => {
+      this.camera.position.set(0, -Math.sin(TILT) * d, Math.cos(TILT) * d);
+      this.camera.lookAt(0, 0, 0);
+      this.camera.updateProjectionMatrix();
+      this.camera.updateMatrixWorld();
+      const q = corners.map((c) => c.clone().project(this.camera));
+      const xs = q.map((c) => ((c.x + 1) / 2) * vw), ys = q.map((c) => ((1 - c.y) / 2) * vh);
+      return { l: Math.min(...xs), r: Math.max(...xs), t: Math.min(...ys), b: Math.max(...ys) };
+    };
+    let lo = 8, hi = 110;
+    for (let i = 0; i < 24; i++) {
+      const d = (lo + hi) / 2, m = measure(d);
+      if (m.r - m.l > h.w || m.b - m.t > h.h) lo = d;
+      else hi = d;
+    }
+    const m = measure(hi);
+    this.camera.setViewOffset(vw, vh, (m.l + m.r) / 2 - (h.x + h.w / 2), (m.t + m.b) / 2 - (h.y + h.h / 2), vw, vh);
+    this.camera.updateProjectionMatrix();
+    if (this.built !== sig) {
+      this.built = sig;
+      this.buildBench();
+      if (this.view) {
+        this.key = '';
+        this.update(this.view);
+      }
+    }
+  }
+
+  private buildBench() {
+    const l = this.layout;
+    dispose(this.bench);
+    dispose(this.decor);
+    this.bench = new THREE.Group();
+    this.decor = new THREE.Group();
+    this.root.add(this.bench, this.decor);
+    const w = this.wood;
+    w.repeat.set(0.16, 0.16);
+    const frame = box(l.W, l.H, 0.6, new THREE.MeshStandardMaterial({ map: w, roughness: 0.6 }), 0, 0, -0.3, 0.22);
+    const bw = l.right - l.left, bh = l.H - 0.5;
+    const peg = this.peg;
+    peg.repeat.set(bw / 0.62, bh / 0.62);
+    const face = mesh(new THREE.PlaneGeometry(bw, bh), new THREE.MeshStandardMaterial({ map: peg, roughness: 0.7 }), l.left + bw / 2, 0, 0.066);
+    face.castShadow = false;
+    const edge = mat('#0f4a51', { rough: 0.6 });
+    this.bench.add(frame, box(bw + 0.16, bh + 0.16, 0.12, edge, l.left + bw / 2, 0, 0, 0.05), face);
+    for (const [x, y] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) this.bench.add(disc(0.13, 0.08, mat(C.brass, { metal: 0.6, rough: 0.3 }), x * (l.W / 2 - 0.32), y * (l.H / 2 - 0.32), 0.02, 18));
+
+    // attrezzi sparsi sul tavolo
+    this.gears = [];
+    const put = (o: THREE.Object3D, x: number, y: number, v = 0) => {
+      o.position.x = x;
+      o.position.y = y;
+      o.position.z = Math.max(o.position.z, -0.55);
+      this.decor.add(o);
+      if (v) this.gears.push({ g: o, v });
+    };
+    put(gear(1.5, 14, C.brass), -l.W / 2 - 1.9, 2.4, 0.18);
+    put(gear(0.95, 9, '#9fb0b3'), -l.W / 2 - 3.6, 4.15, -0.28);
+    put(gear(1.15, 11, '#b8642f'), l.W / 2 + 1.6, -2.7, 0.22);
+    put(gear(0.8, 8, C.brass), l.W / 2 + 1.75, -0.78, -0.302);
+    const pencil = new THREE.Group();
+    const lead = mesh(new THREE.ConeGeometry(0.17, 0.5, 6), mat('#f3d9b0'), 0, 2.05, 0);
+    const point = mesh(new THREE.ConeGeometry(0.06, 0.18, 6), mat(C.ink), 0, 2.24, 0.0);
+    pencil.add(mesh(new THREE.CylinderGeometry(0.17, 0.17, 3.6, 6), mat(C.on, { rough: 0.45 })), lead, point, mesh(new THREE.CylinderGeometry(0.175, 0.175, 0.35, 12), mat(C.pink), 0, -1.95, 0));
+    pencil.rotation.z = 0.5;
+    pencil.position.z = -0.42;
+    put(pencil, -l.W / 2 - 2, -2.2);
+    const driver = new THREE.Group();
+    driver.add(mesh(new THREE.CapsuleGeometry(0.28, 1.1, 6, 16), mat(C.coral, { rough: 0.35 }), 0, 1.3, 0), mesh(new THREE.CylinderGeometry(0.08, 0.08, 2.2, 12), mat('#aebbbd', { metal: 0.8, rough: 0.25 }), 0, -0.4, 0));
+    driver.rotation.z = -0.35;
+    driver.position.z = -0.34;
+    put(driver, l.W / 2 + 1.7, 2.7);
+    for (let i = 0; i < 9; i++) {
+      const a = i * 2.4;
+      const s = disc(0.14, 0.12, mat(i % 2 ? C.brass : '#aebbbd', { metal: 0.7, rough: 0.3 }), 0, 0, -0.55, 6);
+      put(s, (i % 2 ? 1 : -1) * (l.W / 2 + 0.7 + (i % 3) * 0.5), Math.sin(a) * 3.8);
+    }
+    for (let i = 0; i < 9; i++) put(disc(0.12, 0.1, mat(i % 3 ? '#aebbbd' : C.brass, { metal: 0.7, rough: 0.3 }), 0, 0, -0.56, 6), -l.W / 2 + 1 + i * 1.7, -(l.H / 2 + 0.75 + ((i * 7) % 5) * 0.22));
+  }
+
+  // ---------- disegno dello stato ----------
+  update(v: View) {
+    const fresh = v.key !== this.key;
+    this.stale = true;
+    const prev = this.view;
+    this.view = v;
+    this.layout.view = v;
+    if (this.hole.w < 40 || !this.built) return;
+    if (fresh) {
+      this.key = v.key;
+      this.wipe();
+    }
+    const l = this.layout, instant = fresh;
+
+    v.levers.forEach((s, i) => {
+      if (!this.levers[i]) {
+        this.levers[i] = new Lever(i, this.tw);
+        this.root.add(this.levers[i].group);
+        const y = l.lever(i)[1];
+        this.links[i] = rod(new THREE.Vector3(l.lever(i)[0] + 0.4, y, 0.2), new THREE.Vector3(l.left, y, 0.2), 0.09, signal(0));
+        this.root.add(this.links[i]);
+      }
+      this.levers[i].group.position.set(...l.lever(i), 0);
+      this.levers[i].group.scale.setScalar(l.narrow ? 0.98 : 1.08);
+      this.levers[i].set(s.on, s.label, instant);
+      this.links[i].visible = v.scene === 'bench';
+      this.links[i].material = signal(s.on);
+    });
+
+    for (const s of v.lamps) {
+      let a = this.lamps.get(s.id);
+      const [x, y] = l.lamp(s.id);
+      if (!a) {
+        const holder = new THREE.Group();
+        const thing = THINGS[s.kind](this.tw), cover = new Cover(this.tw);
+        const k = (l.narrow ? 0.82 : 1.08) * (s.id === 'L1' ? 0.68 : s.id === 'L2' ? 0.86 : 1);
+        thing.group.scale.setScalar(k);
+        cover.group.scale.setScalar(k);
+        const name = new Label(2.3, 0.42, 82, 600).text(s.label);
+        name.position.set(0, s.id === 'L' ? -1.95 * k : -1.5 * k, 0.1);
+        holder.add(thing.group, cover.group, name);
+        holder.position.set(x, y, 0);
+        this.root.add(holder);
+        this.lamps.set(s.id, (a = { thing, cover, holder }));
+        const link = rod(new THREE.Vector3(l.right, y, 0.2), new THREE.Vector3(x - 0.5, y, 0.2), 0.09, signal(0));
+        this.lampLinks.set(s.id, link);
+        this.root.add(link);
+      }
+      a.thing.set(s.value, v.levers.map((q) => q.on), instant);
+      a.cover.show(s.covered, instant);
+      this.lampLinks.get(s.id)!.material = signal(s.value);
+    }
+
+    // ponti oppure pezzi
+    const bridging = v.scene === 'bridges';
+    if (bridging && !this.bridges) {
+      const b = (this.bridges = new Bridges(v.gate!, l, this.tw, v.levers.map((q) => q.on)));
+      this.root.add(b.group);
+      if (!instant) this.tw.run(0.4, (k) => b.group.scale.setScalar(0.4 + 0.6 * k), { key: b.group, ease: ease.back });
+    }
+    if (!bridging && this.bridges) {
+      const b = this.bridges;
+      this.bridges = null;
+      this.tw.run(0.3, (k) => b.group.scale.setScalar(Math.max(0.001, 1 - k)), { key: b.group, end: () => dispose(b.group) });
+    }
+    this.bridges?.set(v.levers.map((q) => q.on), instant);
+
+    const parts = bridging ? [] : v.parts;
+    for (const [id, a] of this.parts)
+      if (!parts.some((p) => p.id === id)) {
+        this.parts.delete(id);
+        this.tw.run(0.22, (k) => a.group.scale.setScalar(Math.max(0.001, (1 - k) * l.partScale)), { end: () => dispose(a.group) });
+      }
+    for (const p of parts) {
+      let a = this.parts.get(p.id);
+      const born = !a;
+      if (!a) {
+        a = new PartActor(this.tw);
+        this.parts.set(p.id, a);
+        this.root.add(a.group);
+      }
+      a.set(p, l, instant || (born && !!prev && prev.key !== v.key));
+      if (born) a.move(l.part(p), 0, true);
+    }
+    this.drawPins();
+    this.drawWires();
+    this.drawBeads();
+
+    if (v.plates) {
+      if (!this.plates.length) {
+        this.plates = [new Plate('leve su', l.LW * 0.8, this.tw), new Plate(l.narrow ? 'dice' : 'la macchina dice', l.RW * 0.84, this.tw)];
+        const y = l.fromTop(0.86);
+        this.plates[0].group.position.set(l.left - l.LW / 2, y, 0);
+        this.plates[1].group.position.set(l.right + l.RW / 2, y, 0);
+        this.root.add(...this.plates.map((p) => p.group));
+      }
+      this.plates[0].set(v.plates.up, false, instant);
+      this.plates[1].set(v.plates.says, v.plates.says !== null && v.plates.says !== v.plates.up, instant);
+    }
+    this.placeCross();
+  }
+
+  private wipe() {
+    this.tw.clear();
+    this.drag = null;
+    for (const a of this.levers) dispose(a.group);
+    for (const m of [...this.links, ...this.lampLinks.values()]) dispose(m);
+    for (const a of this.lamps.values()) dispose(a.holder);
+    for (const map of [this.parts, this.pins, this.wires, this.beads]) {
+      for (const a of map.values()) dispose(a.group);
+      map.clear();
+    }
+    for (const p of this.plates) dispose(p.group);
+    if (this.bridges) dispose(this.bridges.group);
+    // eventuali gruppi rimasti a metà animazione
+    for (const c of [...this.root.children]) if (![this.decor, this.bench, this.temp.group, this.cross, this.current, this.confetti?.mesh].includes(c as never)) dispose(c);
+    this.levers = [];
+    this.links = [];
+    this.plates = [];
+    this.lamps.clear();
+    this.lampLinks.clear();
+    this.bridges = null;
+    this.temp.group.visible = false;
+    if (this.ghost) dispose(this.ghost);
+    this.ghost = null;
+  }
+
+  /** Posizione di un morsetto, tenendo conto del pezzo che si sta trascinando. */
+  private pinAt(t: string): XY {
+    const d = this.drag;
+    return this.layout.pin(t, d?.kind === 'part' && d.moved && partOf(t) === d.id ? [d.p[0] + d.off[0], d.p[1] + d.off[1]] : undefined);
+  }
+  private lift(t: string) {
+    const d = this.drag;
+    return WIRE_Z + (d?.kind === 'part' && d.moved && partOf(t) === d.id ? 0.7 : 0);
+  }
+  private valueAt(t: string): Bit | null {
+    const v = this.view!;
+    if (t === 'A' || t === 'B') return v.levers[t === 'A' ? 0 : 1].on;
+    if (t[0] === 'L') return v.lamps.find((l) => l.id === t)!.value;
+    const p = v.parts.find((p) => p.id === partOf(t))!;
+    const n = t.split(':')[1];
+    return n === undefined ? p.out : p.inputs[Number(n)];
+  }
+  private drawPins() {
+    const v = this.view!, on = v.scene === 'bench' ? this.layout.pins() : [];
+    for (const [id, p] of this.pins)
+      if (!on.includes(id)) {
+        dispose(p.group);
+        this.pins.delete(id);
+      }
+    const d = this.drag, from = d?.kind === 'wire' ? d.from : v.pending;
+    for (const id of on) {
+      let p = this.pins.get(id);
+      if (!p) {
+        this.pins.set(id, (p = new Pin()));
+        this.root.add(p.group);
+      }
+      const hot = v.editable && !!from && (id === from || isOutput(id) !== isOutput(from));
+      p.set(this.pinAt(id), this.valueAt(id), v.digits, hot, v.badges[id], id.endsWith(':0'));
+      p.group.position.z = this.lift(id) - WIRE_Z;
+      p.group.scale.setScalar(this.layout.narrow ? 1.06 : 1);
+    }
+  }
+  private drawWires() {
+    const v = this.view!, list = v.scene === 'bench' ? v.wires : [];
+    const id = (w: { from: string; to: string }) => w.from + '>' + w.to;
+    for (const [k, a] of this.wires)
+      if (!list.some((w) => id(w) === k)) {
+        dispose(a.group);
+        this.wires.delete(k);
+      }
+    for (const w of list) {
+      let a = this.wires.get(id(w));
+      if (!a) {
+        this.wires.set(id(w), (a = new WireActor(this.tw)));
+        this.root.add(a.group);
+      }
+      a.shape(this.pinAt(w.from), this.pinAt(w.to), this.lift(w.from), this.lift(w.to));
+      a.set(w.value, w.travel, w.selected);
+      a.group.visible = !(this.drag?.kind === 'wire' && this.drag.moved && this.drag.detached === w.to);
+    }
+  }
+  private beadPoint(id: string) {
+    const list = [...this.wires].filter(([k]) => k.startsWith(id + '>') && !k.includes('>L'));
+    const same = new Set(list.map(([k]) => partOf(k.split('>')[1]))).size === 1;
+    const use = same ? list : list.slice(0, 1);
+    const p = new THREE.Vector3();
+    for (const [, w] of use) p.add(w.curve.getPoint(0.5, tmp));
+    return p.divideScalar(use.length || 1).add(new THREE.Vector3(0, 0, 0.12));
+  }
+  private drawBeads() {
+    const v = this.view!, list = v.scene === 'bench' ? v.probes : [];
+    for (const [k, b] of this.beads)
+      if (!list.some((p) => p.id === k)) {
+        dispose(b.group);
+        this.beads.delete(k);
+      }
+    for (const p of list) {
+      let b = this.beads.get(p.id);
+      if (!b) {
+        this.beads.set(p.id, (b = new Bead(p.letter)));
+        this.root.add(b.group);
+      }
+      b.set(this.beadPoint(p.id), p.value, p.on);
+    }
+  }
+  private crossAt(): THREE.Vector3 | null {
+    const v = this.view!;
+    if (!v.editable || (this.drag && this.drag.moved)) return null;
+    const p = v.parts.find((p) => p.selected);
+    if (p) {
+      const [x, y] = this.layout.part(p), s = this.layout.partScale;
+      return new THREE.Vector3(x + 0.72 * s, y + 0.86 * s, 0.9);
+    }
+    const w = v.wires.find((w) => w.selected);
+    return w ? this.wires.get(w.from + '>' + w.to)!.curve.getPoint(this.beads.has(w.from) ? 0.25 : 0.5).add(new THREE.Vector3(0, 0, 0.35)) : null;
+  }
+  private placeCross() {
+    const p = this.crossAt();
+    this.cross.visible = !!p;
+    if (p) this.cross.position.copy(p);
+  }
+
+  // ---------- gesti ----------
+  private at(e: { clientX: number; clientY: number }, z = WIRE_Z): XY {
+    this.ray.setFromCamera(new THREE.Vector2((e.clientX / innerWidth) * 2 - 1, 1 - (e.clientY / innerHeight) * 2), this.camera);
+    const { origin: o, direction: d } = this.ray.ray, k = (z - o.z) / d.z;
+    return [o.x + d.x * k, o.y + d.y * k];
+  }
+  private near(p: XY, r: number, ok: (t: string) => boolean = () => true) {
+    let best: string | null = null, d = r;
+    for (const t of this.layout.pins()) {
+      if (!ok(t)) continue;
+      const [x, y] = this.pinAt(t), e = Math.hypot(x - p[0], y - p[1]);
+      if (e < d) {
+        d = e;
+        best = t;
+      }
+    }
+    return best;
+  }
+  private pick(e: PointerEvent): { kind: 'cross' | 'probe' | 'pin' | 'lever' | 'part' | 'wire' | 'none'; id: string } {
+    const v = this.view, l = this.layout, p = this.at(e);
+    const none = { kind: 'none' as const, id: '' };
+    if (!v) return none;
+    const over = (q: THREE.Vector3, r: number) => {
+      const [x, y] = this.at(e, q.z);
+      return Math.hypot(x - q.x, y - q.y) < r;
+    };
+    if (this.cross.visible && over(this.cross.position, 0.55)) return { kind: 'cross', id: '' };
+    for (const [id, b] of this.beads) if (over(b.group.position, 0.58)) return { kind: 'probe', id };
+    const pin = v.editable && v.scene === 'bench' ? this.near(p, e.pointerType === 'touch' ? 0.72 : 0.55) : null;
+    if (pin) return { kind: 'pin', id: pin };
+    for (let i = 0; i < v.levers.length; i++) {
+      const [x, y] = l.lever(i), q = this.at(e, 0.6);
+      if (Math.abs(q[0] - x) < 0.95 && Math.abs(q[1] - y) < 1.45) return { kind: 'lever', id: String(i) };
+    }
+    const b = this.bridges?.hit(p) ?? -1;
+    if (b >= 0) return { kind: 'lever', id: String(b) };
+    if (v.scene === 'bench' && v.editable) {
+      const s = l.partScale;
+      if (v.free)
+        for (const q of [...v.parts].reverse()) {
+          const [x, y] = l.part(q);
+          if (Math.abs(p[0] - x) < 0.95 * s && Math.abs(p[1] - y) < 0.78 * s) return { kind: 'part', id: q.id };
+        }
+      for (const [k, w] of this.wires) if (w.distance(this.at(e, 0.8)) < 0.32 || w.distance(p) < 0.24) return { kind: 'wire', id: 'w' + k.split('>')[1] };
+    }
+    return none;
+  }
+
+  private down = (e: PointerEvent) => {
+    if (e.button || this.drag || !this.view) return;
+    const h = this.pick(e), p = this.at(e);
+    if (h.kind === 'cross') return this.ev.removeSelected();
+    if (h.kind === 'probe') return this.ev.probe(h.id);
+    if (h.kind === 'lever') return this.ev.flip(Number(h.id));
+    if (h.kind === 'wire') return this.ev.select(h.id);
+    if (h.kind === 'none') return this.ev.select(null);
+    if (h.kind === 'pin') this.drag = { kind: 'wire', from: h.id, origin: h.id, detached: null, target: null, p, start: [e.clientX, e.clientY], moved: false };
+    else {
+      const [x, y] = this.layout.part(this.view.parts.find((q) => q.id === h.id)!);
+      this.drag = { kind: 'part', id: h.id, off: [x - p[0], y - p[1]], p, start: [e.clientX, e.clientY], moved: false };
+    }
+    this.canvas.setPointerCapture(e.pointerId);
+  };
+
+  /** Inizio del trascinamento di un pezzo dalla cassetta (che è HTML). Risolve true se è stato trascinato davvero. */
+  dragFromTray(type: Gate, e: PointerEvent) {
+    if (this.drag) return;
+    this.drag = { kind: 'tray', type, p: this.at(e, 1), start: [e.clientX, e.clientY], moved: false };
+    const move = (q: PointerEvent) => this.move(q);
+    const end = (q: PointerEvent) => {
+      removeEventListener('pointermove', move);
+      removeEventListener('pointerup', end);
+      removeEventListener('pointercancel', end);
+      if (q.type === 'pointerup') this.up(q);
+      else this.cancel();
+    };
+    addEventListener('pointermove', move);
+    addEventListener('pointerup', end);
+    addEventListener('pointercancel', end);
+  }
+
+  private move = (e: PointerEvent) => {
+    const d = this.drag;
+    if (!d) {
+      if (e.pointerType === 'mouse' && e.currentTarget === this.canvas) {
+        const k = this.pick(e).kind;
+        this.canvas.style.cursor = k === 'none' ? '' : k === 'part' ? 'grab' : 'pointer';
+      }
+      return;
+    }
+    if (!d.moved) {
+      if (Math.hypot(e.clientX - d.start[0], e.clientY - d.start[1]) < 8) return;
+      d.moved = true;
+      this.ev.drag('pick');
+      if (d.kind === 'wire' && !isOutput(d.from)) {
+        const w = this.view!.wires.find((w) => w.to === d.from);
+        if (w) {
+          d.detached = w.to;
+          d.from = w.from;
+        }
+      }
+    }
+    d.p = this.at(e, d.kind === 'tray' ? 1 : WIRE_Z);
+    if (d.kind === 'wire') {
+      const t = this.near(d.p, 1.05, (t) => isOutput(t) !== isOutput(d.from));
+      if (t && t !== d.target) this.ev.drag('snap');
+      d.target = t;
+      const end = t ? this.pinAt(t) : d.p, a = this.pinAt(d.from), z = t ? WIRE_Z : 1;
+      if (isOutput(d.from)) this.temp.shape(a, end, WIRE_Z, z);
+      else this.temp.shape(end, a, z, WIRE_Z);
+      this.temp.set(t ? 1 : null, false, !t);
+      this.temp.group.visible = true;
+    } else if (d.kind === 'part') {
+      this.parts.get(d.id)?.move([d.p[0] + d.off[0], d.p[1] + d.off[1]], 0.7, true);
+      this.drawBeads();
+    } else {
+      if (!this.ghost) {
+        this.ghost = gateBody(d.type);
+        this.ghost.scale.setScalar(this.layout.partScale);
+        this.root.add(this.ghost);
+      }
+      this.ghost.position.set(d.p[0], d.p[1], 1);
+    }
+    this.drawPins();
+    this.drawWires();
+    if (d.kind === 'part') this.drawBeads();
+    this.placeCross();
+  };
+
+  private up = (_e: PointerEvent) => {
+    const d = this.drag;
+    if (!d) return;
+    this.endDrag();
+    if (d.kind === 'wire') {
+      if (!d.moved) return this.ev.tapPin(d.origin);
+      if (d.detached && d.target === d.detached) return;
+      if (d.detached) this.ev.disconnect(d.detached);
+      if (d.target) this.ev.connect(d.from, d.target);
+    } else if (d.kind === 'part') {
+      if (!d.moved) return this.ev.select(d.id);
+      const at: XY = [d.p[0] + d.off[0], d.p[1] + d.off[1]];
+      if (this.layout.inside(at)) {
+        const n = this.layout.norm(at);
+        this.ev.movePart(d.id, n.x, n.y);
+      } else this.ev.removePart(d.id);
+    } else if (d.moved && this.layout.inside(d.p)) this.ev.place(d.type, this.layout.norm(d.p));
+  };
+  private cancel = () => this.endDrag();
+  private endDrag() {
+    this.drag = null;
+    this.temp.group.visible = false;
+    if (this.ghost) dispose(this.ghost);
+    this.ghost = null;
+    if (this.view) this.update(this.view);
+  }
+
+  // ---------- festa ----------
+  celebrate() {
+    this.boost = 1;
+    if (this.calm) return;
+    if (this.confetti) dispose(this.confetti.mesh);
+    const n = 130, colors = [C.on, C.coral, C.sky, C.pink, C.leverA, C.leverB];
+    const m = new THREE.InstancedMesh(new THREE.BoxGeometry(0.2, 0.12, 0.02), new THREE.MeshStandardMaterial({ roughness: 0.5 }), n);
+    m.frustumCulled = false;
+    const p = Array.from({ length: n }, (_, i) => {
+      m.setColorAt(i, new THREE.Color(colors[i % colors.length]));
+      const side = i % 2 ? 1 : -1;
+      return {
+        x: new THREE.Vector3(side * this.layout.W * 0.42, -this.layout.H * 0.35, 0.8),
+        v: new THREE.Vector3(-side * (2 + Math.random() * 7), 5 + Math.random() * 7, 4 + Math.random() * 6),
+        r: new THREE.Euler(Math.random() * 6, Math.random() * 6, Math.random() * 6), s: 0.7 + Math.random() * 0.8,
+      };
+    });
+    this.root.add(m);
+    this.confetti = { mesh: m, p, t: 0 };
+  }
+
+  private loop = (now: number) => {
+    this.frame = requestAnimationFrame(this.loop);
+    const dt = Math.min(0.05, (now - this.last) / 1000 || 0);
+    this.last = now;
+    this.time += dt;
+    this.tw.tick(dt);
+    this.boost = Math.max(0, this.boost - dt * 0.4);
+    if (!this.calm) for (const g of this.gears) g.g.rotation.z += g.v * dt * (1 + this.boost * 9);
+    for (const a of this.lamps.values()) a.thing.tick?.(dt, this.time);
+    for (const b of this.beads.values()) b.tick(this.time, this.calm);
+    if (!this.calm) this.bridges?.tick(dt);
+    this.runCurrent();
+    if (this.confetti) this.runConfetti(dt);
+    // le ombre si ridisegnano a ogni fotogramma solo quando si muove qualcosa
+    const moving = this.tw.busy || !!this.drag || !!this.confetti;
+    if (this.stale || (moving && this.weak < 2) || ++this.tick % (this.weak ? 8 : 3) === 0) this.renderer.shadowMap.needsUpdate = true;
+    this.stale = false;
+    this.adapt(dt);
+    this.renderer.render(this.scene, this.camera);
+  };
+  /** Sui dispositivi lenti riduce un po' alla volta la risoluzione e le ombre. */
+  private adapt(dt: number) {
+    this.slow = dt > 0.042 ? this.slow + 1 : Math.max(0, this.slow - 1);
+    if (this.slow < 45 || this.weak >= 2) return;
+    this.slow = 0;
+    this.weak++;
+    this.renderer.setPixelRatio(Math.min(this.weak === 1 ? 1.4 : 1, devicePixelRatio));
+    this.fit();
+  }
+  private runCurrent() {
+    const flows: Flow[] = [...(this.bridges?.flows() ?? []), ...[...this.wires.values()].filter((w) => w.value === 1 && !w.travelling && w.group.visible)];
+    const m = new THREE.Matrix4();
+    let i = 0;
+    const ends = this.view?.digits ? 0.4 : 0; // non passare sopra le cifre dei morsetti
+    for (const f of flows) {
+      const n = Math.max(1, Math.round(f.length / 0.52)), off = this.calm ? 0 : ((this.time * 1.25) / f.length) % (1 / n);
+      for (let k = 0; k < n && i < BEADS; k++) {
+        const t = Math.min(1, k / n + off);
+        if (t * f.length < ends || (1 - t) * f.length < ends) continue;
+        f.at(t, tmp);
+        this.current.setMatrixAt(i++, m.makeTranslation(tmp.x, tmp.y, tmp.z));
+      }
+    }
+    this.current.count = i;
+    this.current.instanceMatrix.needsUpdate = true;
+  }
+  private runConfetti(dt: number) {
+    const c = this.confetti!, m = new THREE.Matrix4(), q = new THREE.Quaternion();
+    c.t += dt;
+    c.p.forEach((p, i) => {
+      if (p.x.z > 0.12) {
+        p.v.z -= 11 * dt;
+        p.v.multiplyScalar(1 - 1.1 * dt);
+        p.x.addScaledVector(p.v, dt);
+        p.r.x += dt * 7;
+        p.r.y += dt * 5;
+      } else p.x.z = 0.12;
+      const s = p.s * Math.max(0, Math.min(1, 3.6 - c.t));
+      c.mesh.setMatrixAt(i, m.compose(p.x, q.setFromEuler(p.r), tmp.setScalar(Math.max(0.001, s))));
+    });
+    c.mesh.instanceMatrix.needsUpdate = true;
+    if (c.t > 3.7) {
+      dispose(c.mesh);
+      c.mesh.removeFromParent();
+      this.confetti = null;
+    }
+  }
+}

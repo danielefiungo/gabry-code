@@ -1,0 +1,16 @@
+:root {
+  color-scheme: light;
+  --ink: #2a1a12; --paper: #fbf5ea; --paper2: #ecdfc6; --deep: #0c3a3f; --teal: #17616a;
+  --on: #ffd52e; --coral: #f0643f; --wood: #e9bd7c; --edge: #a8743a;
+  --safe-t: env(safe-area-inset-top, 0px); --safe-b: env(safe-area-inset-bottom, 0px);
+}
+*, *::before, *::after { box-sizing: border-box; min-width: 0; }
+html, body { height: 100%; margin: 0; }
+body { background: #5f3a1c; color: var(--ink); font: 400 17px/1.45 Lexend, Verdana, sans-serif; overflow: hidden; overscroll-behavior: none; -webkit-text-size-adjust: 100%; }
+h1, h2, h3, p { margin: 0; }
+button { font: 600 17px/1.2 Lexend, Verdana, sans-serif; color: var(--ink); border: 0; border-radius: 14px; min-height: 48px; padding: 10px 18px; background: var(--paper); box-shadow: 0 4px 0 var(--edge); cursor: pointer; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
+button:active:not(:disabled) { transform: translateY(3px); box-shadow: 0 1px 0 var(--edge); }
+button:disabled { opacity: 0.5; cursor: default; }
+button:focus-visible, input:focus-visible { outline: 3px solid #fff; outline-offset: 2px; box-shadow: 0 0 0 6px var(--ink); }
+button.main { background: var(--on); }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }

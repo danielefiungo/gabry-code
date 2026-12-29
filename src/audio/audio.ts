@@ -1,0 +1,136 @@
+// Suoni e musica sintetizzati al volo: nessun file da scaricare.
+import type { Gate } from '../game/circuit';
+import type { GameEvent } from '../game/game.svelte';
+import type { View } from '../game/view';
+import { Music, STEP } from './music';
+import { hz, Synth } from './synth';
+
+const MUSIC_VOLUME = 0.14;
+/** Ogni pezzo ha la sua nota. */
+const NOTE: Record<Gate, number> = { AND: 67, OR: 72, NOT: 76, NAND: 79 };
+
+export class Sound {
+  private ctx: AudioContext | null = null;
+  private fx!: Synth;
+  private music!: Music;
+  private tune!: GainNode;
+  private timer = 0;
+  private beat = 0;
+  private when = 0;
+  private bellTimer = 0;
+  musicOn = true;
+  soundOn = true;
+
+  /** I browser permettono l'audio solo dopo un gesto: va chiamata da un clic. */
+  unlock() {
+    if (!this.ctx) {
+      const c = (this.ctx = new AudioContext());
+      const master = c.createDynamicsCompressor();
+      master.connect(c.destination);
+      const effects = c.createGain();
+      effects.gain.value = 0.55;
+      effects.connect(master);
+      this.fx = new Synth(c, effects);
+      this.tune = c.createGain();
+      this.tune.gain.value = 0;
+      this.tune.connect(master);
+      this.music = new Music(c, this.tune);
+    }
+    void this.ctx.resume();
+    this.refresh();
+  }
+  set(music: boolean, sound: boolean) {
+    this.musicOn = music;
+    this.soundOn = sound;
+    this.refresh();
+  }
+  pause(hidden: boolean) {
+    if (!this.ctx) return;
+    if (hidden) void this.ctx.suspend();
+    else void this.ctx.resume();
+  }
+  private refresh() {
+    const c = this.ctx;
+    if (!c) return;
+    this.tune.gain.setTargetAtTime(this.musicOn ? MUSIC_VOLUME : 0, c.currentTime, 0.4);
+    if (this.musicOn && !this.timer) {
+      this.when = c.currentTime + 0.15;
+      this.timer = window.setInterval(() => this.schedule(), 90);
+    } else if (!this.musicOn && this.timer) {
+      clearInterval(this.timer);
+      this.timer = 0;
+    }
+  }
+
+  /** Prepara le note un attimo prima che servano, così il tempo resta preciso. */
+  private schedule() {
+    const now = this.ctx!.currentTime;
+    if (this.when < now) this.when = now + 0.1;
+    for (; this.when < now + 0.35; this.when += STEP) this.music.step(this.beat++, this.when);
+  }
+
+  // ---------- effetti ----------
+  play(e: GameEvent | 'snap') {
+    if (!this.ctx || !this.soundOn) return;
+    const t = this.ctx.currentTime + 0.005;
+    switch (e) {
+      case 'lever': this.fx.knock(t, 1500, 0.7); this.fx.tone(210, t, 0.09, 0.4, { type: 'triangle', to: 130 }); break;
+      case 'pick': this.fx.tone(420, t, 0.07, 0.16, { to: 560 }); break;
+      case 'snap': this.fx.tone(1250, t, 0.05, 0.13); break;
+      case 'connect': this.fx.knock(t, 2600, 0.5, 0.04); this.fx.tone(520, t, 0.14, 0.3, { type: 'triangle', to: 880 }); break;
+      case 'cut': this.fx.tone(620, t, 0.14, 0.24, { type: 'triangle', to: 260 }); break;
+      case 'place': this.fx.knock(t + 0.12, 700, 0.9, 0.1); this.fx.tone(150, t + 0.12, 0.16, 0.5, { to: 80 }); break;
+      case 'remove': this.fx.tone(400, t, 0.2, 0.24, { to: 140 }); break;
+      case 'box': this.fx.knock(t + 0.15, 500, 0.9, 0.12); this.fx.tone(120, t + 0.15, 0.2, 0.5, { to: 70 }); break;
+      case 'cover': this.fx.tone(700, t, 0.3, 0.16, { to: 240 }); this.fx.knock(t + 0.3, 900, 0.5); break;
+      case 'open': [67, 72, 76].forEach((n, i) => this.fx.marimba(n, t + i * 0.08, 0.35)); break;
+      case 'tap': this.fx.tone(760, t, 0.05, 0.13); break;
+      case 'probe': this.fx.marimba(84, t, 0.3); break;
+      case 'step': this.fx.marimba(72, t, 0.22); break;
+      case 'right': this.fx.marimba(76, t, 0.4); this.fx.marimba(83, t + 0.11, 0.4); break;
+      case 'wrong': this.fx.tone(hz(60), t, 0.22, 0.26, { type: 'triangle' }); this.fx.tone(hz(57), t + 0.17, 0.32, 0.26, { type: 'triangle' }); break;
+      case 'star': [84, 88, 91].forEach((n, i) => this.fx.marimba(n, t + 0.18 + i * 0.07, 0.24)); break;
+      case 'win': [60, 64, 67, 72, 76, 79, 84].forEach((n, i) => this.fx.marimba(n, t + 0.05 + i * 0.085, 0.42)); break;
+    }
+  }
+
+  /** Confronta due stati del banco e fa suonare quello che è cambiato. */
+  watch(prev: View | null, now: View) {
+    const bell = now.lamps[0]?.kind === 'bell' && now.lamps[0].value === 1;
+    if (bell && !this.bellTimer) {
+      const ring = () => {
+        if (!this.ctx || !this.soundOn) return;
+        const t = this.ctx.currentTime;
+        for (const [m, v] of [[1, 0.2], [2.76, 0.09], [5.4, 0.04]]) this.fx.tone(1180 * m, t, 0.5, v);
+      };
+      ring();
+      this.bellTimer = window.setInterval(ring, 420);
+    } else if (!bell && this.bellTimer) {
+      clearInterval(this.bellTimer);
+      this.bellTimer = 0;
+    }
+    if (!prev || prev.key !== now.key || !this.ctx || !this.soundOn) return;
+    const t = this.ctx.currentTime + 0.05;
+    if (now.scene === 'bridges' && prev.scene === 'bridges')
+      now.levers.forEach((l, i) => {
+        if (l.on === prev.levers[i]?.on) return;
+        const down = (now.gate === 'NOT' || now.gate === 'NAND') !== !!l.on;
+        if (down) this.fx.knock(t + 0.15, 420, 0.9, 0.12);
+        else this.fx.tone(180, t, 0.25, 0.16, { type: 'sawtooth', to: 260 });
+      });
+    let k = 0;
+    if (now.scene === 'bench')
+      for (const p of now.parts) {
+        const q = prev.parts.find((x) => x.id === p.id);
+        if (p.type && p.out === 1 && q && q.out !== 1) this.fx.marimba(NOTE[p.type], t + k++ * 0.06, 0.24);
+      }
+    for (const l of now.lamps) {
+      const q = prev.lamps.find((x) => x.id === l.id);
+      if (!q || q.value === l.value || l.kind === 'bell') continue;
+      if (l.value === 1) {
+        this.fx.marimba(l.id === 'L2' ? 79 : 84, t + 0.1, 0.34);
+        this.fx.marimba(l.id === 'L2' ? 86 : 91, t + 0.18, 0.2);
+      } else if (q.value === 1) this.fx.tone(330, t, 0.16, 0.14, { to: 190 });
+    }
+  }
+}

@@ -1,0 +1,48 @@
+# Officina delle invenzioni
+
+**[Gioca](https://danielefiungo.github.io/gabry-code/)**
+
+Un gioco di logica per bambini curiosi, dai 7 anni in su. Si parte da un ponte levatoio che fa passare la corrente e si arriva a costruire una macchina che fa uno più uno.
+
+Funziona nel browser, su computer, tablet e telefono. Non ha pubblicità, account o server: i progressi restano nel browser di chi gioca.
+
+## Provarlo sul computer
+
+Serve [Node.js](https://nodejs.org) 22.12 o più recente.
+
+```sh
+npm install
+npm run dev
+```
+
+Poi apri l'indirizzo che compare nel terminale. Per provarlo da un tablet sulla stessa rete Wi-Fi usa `npm run dev -- --host`.
+
+## Pubblicazione
+
+Ogni `git push` su `main` aggiorna il sito da solo, con GitHub Actions, ma solo se i test passano. Le istruzioni sono in `.github/workflows/pages.yml`.
+
+Serve una sola impostazione, una volta: in **Settings → Pages**, alla voce **Source**, va scelto **GitHub Actions**.
+
+## Comandi in gioco
+
+| Gesto | Che cosa fa |
+| --- | --- |
+| Tocca una leva o un ponte | La alza o la abbassa |
+| Trascina da un morsetto a un altro | Collega un filo |
+| Tocca due morsetti, uno dopo l'altro | Collega un filo |
+| Tocca un filo o un pezzo, poi la × | Lo toglie |
+| Trascina un pezzo dalla cassetta, o toccalo | Lo mette sul banco |
+| Tocca una pallina con la lettera | Aggiunge quel filo al quaderno |
+| Tasti `A` e `B`, `Ctrl`/`Cmd`+`Z` | Leve, annulla |
+
+## Com'è fatto
+
+- `src/game`: regole, livelli, simulatore dei circuiti e salvataggio. Non sa niente della grafica.
+- `src/scene`: il banco in 3D, con Three.js. Disegna quello che dice il gioco e gli riporta i gesti.
+- `src/ui`: pannelli, quaderno e mappa, con Svelte.
+- `src/audio`: musica ed effetti, creati dal browser senza file audio. La canzone è scritta nota per nota in `music.ts`.
+- `tests`: giocano tutti i livelli dall'inizio alla fine. Si lanciano con `npm test`.
+
+I testi e i livelli sono in `src/game/levels.ts`: si cambiano senza toccare il resto.
+
+Carattere [Lexend](https://www.lexend.com), licenza SIL Open Font.
