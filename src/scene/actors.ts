@@ -45,6 +45,41 @@ export class Lever {
     if (instant) this.pose(to);
     else this.tw.run(0.32, (k) => this.pose(from + (to - from) * k), { key: this, ease: ease.back });
   }
+  /** «Muovimi»: la leva accenna il movimento e torna al suo posto. */
+  wave(times: number) {
+    const rest = this.angle > 0 ? 0.85 : -0.85;
+    if (this.tw.calm) return;
+    this.tw.run(0.5 * times, (k) => this.pose(rest - Math.sign(rest) * 0.62 * Math.abs(Math.sin(k * times * Math.PI))), { key: this, ease: (t) => t });
+  }
+  /** Dove sta il pomello, nella scena. */
+  get knob() {
+    return V(this.group.position.x, this.group.position.y + Math.sin(this.angle) * 1.02 * this.group.scale.y, 1.2);
+  }
+}
+
+/** L'anello che si allarga intorno a quello che si può toccare. */
+let ringMap: THREE.CanvasTexture | null = null;
+export function ping(at: THREE.Vector3, size: number) {
+  if (!ringMap) {
+    const c = document.createElement('canvas');
+    c.width = c.height = 256;
+    const g = c.getContext('2d')!;
+    // bordo scuro: si vede anche sulla plastica chiara
+    for (const [w, color] of [[34, C.ink], [20, C.on]] as const) {
+      g.lineWidth = w;
+      g.strokeStyle = color;
+      g.beginPath();
+      g.arc(128, 128, 106, 0, Math.PI * 2);
+      g.stroke();
+    }
+    ringMap = new THREE.CanvasTexture(c);
+    ringMap.colorSpace = THREE.SRGBColorSpace;
+  }
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 2.4), new THREE.MeshBasicMaterial({ map: ringMap, transparent: true, depthTest: false, toneMapped: false }));
+  m.position.copy(at);
+  m.scale.setScalar(size);
+  m.renderOrder = 7;
+  return m;
 }
 
 /** Il tratteggio dei posti da riempire, con o senza punto di domanda. */
@@ -456,6 +491,10 @@ export class Bridges {
     const bat = battery();
     bat.position.set(l.left + 0.52, y, 0.45);
     this.group.add(bat);
+  }
+  /** Dove sta il ponte, o il pezzo al posto del secondo ponte. */
+  spot(i: number): XY {
+    return this.spots[i] ?? this.spots[0];
   }
   private closed(lever: Bit) {
     return this.inverted ? !lever : !!lever;

@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { ALL_COMPS, ALL_GATES, isElectric, isGate, isOutput, partOf, wireId, type Bit, type Piece } from '../game/circuit';
+import type { Turn } from '../game/game.svelte';
 import { TWIN_LAMP, type View } from '../game/view';
-import { Bead, Bridges, Lever, PartActor, Pin, Plate, WIRE_Z, WireActor, type Flow } from './actors';
+import { Bead, Bridges, Lever, PartActor, Pin, Plate, WIRE_Z, WireActor, ping, type Flow } from './actors';
 import { battery, legs, still } from './components';
 import { C, GATE_COLOR, Label, PITCH, Tweens, box, disc, dispose, ease, gateShape, holesTexture, mat, mesh, reflect, rod, signal } from './kit';
 import { Layout, type XY } from './layout';
@@ -802,6 +803,59 @@ export class Stage {
     if (this.ghost) dispose(this.ghost);
     this.ghost = null;
     if (this.view) this.update(this.view);
+  }
+
+  // ---------- tocca a te ----------
+  /** Il gioco aspetta una mossa: quello che si può toccare si muove e un anello gli si allarga intorno. */
+  beckon({ kind, at }: Turn, strong: boolean) {
+    const v = this.view, times = strong ? 3 : 2;
+    if (!v || this.drag) return;
+    for (const id of at) {
+      const i = 'AB'.indexOf(id);
+      let p: THREE.Vector3 | undefined, size = 0.8, body: THREE.Object3D | undefined;
+      if (kind === 'levers') {
+        p = this.levers[i]?.knob;
+        this.levers[i]?.wave(times);
+      } else if (kind === 'beads') {
+        body = this.beads.get(id)?.group;
+        p = body?.position.clone().add(new THREE.Vector3(0, 0, 0.5));
+        size = 0.7;
+      } else if (kind === 'pins') {
+        if (this.pins.has(id)) p = new THREE.Vector3(...this.pinAt(id), this.lift(id) + 0.3);
+        size = 0.5;
+      } else if (this.bridges) {
+        p = new THREE.Vector3(...this.bridges.spot(1), 0.9);
+        size = 1.2;
+      } else {
+        const q = v.parts.find((q) => q.id === id);
+        if (q) p = new THREE.Vector3(...this.layout.part(q), 0.9);
+        body = this.parts.get(id)?.group;
+        size = 1.15 * this.layout.scaleOf(id);
+      }
+      if (!p) continue;
+      if (strong) size *= 1.2;
+      if (body && !this.calm) {
+        const s = kind === 'beads' ? 1 : this.layout.scaleOf(id), b = body;
+        this.tw.run(0.5 * times, (k) => b.scale.setScalar(s * (1 + 0.13 * Math.abs(Math.sin(k * times * Math.PI)))), { key: 'call' + id, ease: (t) => t });
+      }
+      const rings = this.calm ? 1 : times;
+      for (let n = 0; n < rings; n++) {
+        const m = ping(p, size), end = () => {
+          m.material.dispose();
+          dispose(m);
+        };
+        this.deck.add(m);
+        if (this.calm) setTimeout(end, 1600);
+        else {
+          m.visible = false;
+          this.tw.run(0.8, (k) => {
+            m.visible = true;
+            m.scale.setScalar(size * (0.55 + 0.75 * k));
+            m.material.opacity = Math.min(1, 2.2 * (1 - k));
+          }, { delay: n * 0.5, end });
+        }
+      }
+    }
   }
 
   // ---------- festa ----------

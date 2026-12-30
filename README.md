@@ -58,6 +58,7 @@ Serve una sola impostazione, una volta: in **Settings → Pages**, alla voce **S
 - `src/game/circuit.ts` tiene insieme porte logiche e componenti veri. Con i componenti più fili possono arrivare allo stesso morsetto, e la corrente può tornare indietro.
 - `src/scene`: il banco in 3D, con Three.js. Disegna quello che dice il gioco e gli riporta i gesti.
 - `src/ui`: pannelli, quaderno e mappa, con Svelte.
+- `src/ui/cues.svelte.ts` fa la regia dei messaggi: prima la stella, poi la risposta nel fumetto, poi l'obiettivo nuovo nella fascia in basso, poi un richiamo su quello che si può toccare. Se nessuno si muove, il richiamo torna. Che cosa indicare lo decide `turn`, in `src/game/game.svelte.ts`.
 - `src/audio`: musica ed effetti, creati dal browser senza file audio. La canzone è scritta nota per nota in `music.ts`.
 - `public`: icone, `manifest.webmanifest` (nome, colori e icone dell'app installata) e `sw.js`, che tiene una copia del gioco per usarlo senza rete. La parte nel gioco è in `src/pwa.svelte.ts`.
 - `tests`: giocano tutti i livelli dall'inizio alla fine. Si lanciano con `npm test`.

@@ -71,12 +71,14 @@ export class Sound {
   }
 
   // ---------- effetti ----------
-  play(e: GameEvent | 'snap') {
+  play(e: GameEvent | 'snap' | 'say') {
     if (!this.ctx || !this.soundOn) return;
     const t = this.ctx.currentTime + 0.005;
     switch (e) {
       case 'lever': this.fx.knock(t, 1500, 0.7); this.fx.tone(210, t, 0.09, 0.4, { type: 'triangle', to: 130 }); break;
       case 'pick': this.fx.tone(420, t, 0.07, 0.16, { to: 560 }); break;
+      // c'è qualcosa di nuovo da leggere
+      case 'say': this.fx.marimba(79, t, 0.26); this.fx.marimba(84, t + 0.09, 0.26); break;
       case 'snap': this.fx.tone(1250, t, 0.05, 0.13); break;
       case 'turn': this.fx.knock(t, 1900, 0.5, 0.05); this.fx.tone(340, t, 0.2, 0.22, { type: 'triangle', to: 620 }); break;
       case 'connect': this.fx.knock(t, 2600, 0.5, 0.04); this.fx.tone(520, t, 0.14, 0.3, { type: 'triangle', to: 880 }); break;

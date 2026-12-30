@@ -154,7 +154,7 @@
   {:else if game.screen === 'map'}
     <LevelMap {game} {thumbs} {controls} />
   {:else}
-    <Play {game} {thumbs} {controls} onhole={hole} ondrag={(g, e) => stage?.dragFromTray(g, e)} />
+    <Play {game} {thumbs} {controls} onhole={hole} ondrag={(g, e) => stage?.dragFromTray(g, e)} onsay={() => sound.play('say')} oncall={(t, strong) => stage?.beckon(t, strong)} />
     {#if earned}<img class="earned" src={thumbs[earned.gate]} alt="" {@attach fly} />{/if}
   {/if}
 {/if}

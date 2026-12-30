@@ -1,5 +1,5 @@
 import {
-  ALL_GATES, GATES, ROWS, allWired, currents, innerSources, isElectric, isGate, isLamp, isOutput, isTransistor, nameOf, outputs, partOf, read, rowKey, signalOrder,
+  ALL_GATES, GATES, ROWS, allWired, currents, innerSources, inputsOf, isElectric, isGate, isLamp, isOutput, isTransistor, nameOf, outputs, partOf, read, rowKey, signalOrder,
   simulate, turns, wireId, type Bit, type Circuit, type Gate, type Part, type Piece, type Values, type Wire,
 } from './circuit';
 import { CHAPTERS, LEVELS, TRICKS, type ExploreLevel, type Level, type Output, type Question, type Round, type Trick } from './levels';
@@ -29,6 +29,27 @@ export interface Column {
   arrow?: boolean;
 }
 
+/** good e bad rispondono a una mossa, info racconta qualcosa; calm accompagna senza farsi notare. */
+export type Tone = 'good' | 'bad' | 'info' | 'calm';
+/** Una risposta del gioco: che cosa è successo e, in fondo, la mossa da fare. */
+export interface Note {
+  /** cresce a ogni risposta: la stessa frase detta due volte è una risposta nuova */
+  n: number;
+  tone: Tone;
+  text: string;
+  move: string;
+  /** la cosa da guardare sta in basso: la risposta si mette in alto per non coprirla */
+  up?: boolean;
+}
+/** A chi tocca: quello che il gioco sta aspettando che si tocchi. */
+export interface Turn {
+  kind: 'levers' | 'parts' | 'beads' | 'pins' | 'tray' | 'cards' | 'action';
+  /** leve, pezzi, fili di mezzo e morsetti con il loro nome; per action il pulsante */
+  at: string[];
+  /** qui c'è da pensare: il richiamo arriva solo se non succede niente */
+  late?: boolean;
+}
+
 /** Una prova da scegliere: posizione delle leve, o valore di un filo. out si scopre toccandola. */
 export interface Card {
   levers: Bit[];
@@ -46,7 +67,7 @@ const twoLevers = (g: ExploreLevel['gate']) => g !== 'FILO' && (!isGate(g) || GA
 const lit = (v: number) => (v ? 'accesa' : 'spenta');
 const same = (a: string, b: Bit[]) => a === rowKey(b);
 /** Il tempo per leggere una frase con calma, a sette anni. */
-const reading = (s: string) => 900 + s.split(' ').length * 550;
+export const reading = (s: string) => 900 + s.split(' ').length * 550;
 
 export const levelIndex = (id: string) => LEVELS.findIndex((l) => l.id === id);
 /** Le leve sono A e B, i fili di mezzo proseguono con C, D, E… */
@@ -65,7 +86,10 @@ export class Game {
   seen: Record<string, number | null> = $state({});
   probes: string[] = $state([]);
   page: Page = $state('prove');
-  note = $state('');
+  note: Note | null = $state.raw(null);
+  private said = 0;
+  /** la macchina com'è adesso è già stata bocciata */
+  private failed = $state(false);
   hint = $state('');
   busy = $state(false);
   selected: string | null = $state(null);
@@ -121,6 +145,9 @@ export class Game {
   }
   private emit(e: GameEvent) {
     for (const f of this.listeners) f(e);
+  }
+  private say(tone: Tone, text: string, move = '', up = false) {
+    this.note = { n: ++this.said, tone, text, move, up };
   }
   store() {
     if (this.persist) writeSave($state.snapshot(this.save) as SaveData);
@@ -208,8 +235,9 @@ export class Game {
     this.seen = {};
     this.probes = [];
     this.page = 'prove';
-    this.note = this.hint = '';
-    this.busy = this.inside = this.solved = this.peeked = false;
+    this.note = null;
+    this.hint = '';
+    this.busy = this.inside = this.solved = this.peeked = this.failed = false;
     this.bookOpen = true;
     this.selected = this.pending = null;
     this.streak = this.clean = this.question = 0;
@@ -263,7 +291,7 @@ export class Game {
     this.levers = [u, u];
     this.seen = {};
     this.phase = 'try';
-    this.note = '';
+    this.note = null;
     this.parts = [{ id: 'p1', type: null, box: true, x: 0.5, y: 0.5 }];
     this.wires = [{ from: 'A', to: 'p1:0' }, { from: 'B', to: 'p1:1' }, { from: 'p1', to: 'L' }];
     this.stamp++;
@@ -303,6 +331,8 @@ export class Game {
       if (this.mode === 'explore') {
         this.phase = 'full';
         this.win(0);
+        const l = this.level as ExploreLevel;
+        this.say('good', l.full, l.gate === 'FILO' ? 'Ora mettiti alla prova.' : isGate(l.gate) ? 'Ora chiudi la scatola.' : 'Ora scopri come si chiama.');
       } else if (this.def?.quiz) {
         if (this.def.starFull !== undefined) this.win(this.def.starFull);
         this.phase = 'quiz';
@@ -326,12 +356,18 @@ export class Game {
         if (this.parts.length <= 4) this.win(2);
         if (this.parts.every((p) => p.type === 'NAND')) this.win(3);
       } else this.win(0);
-      this.note = this.counting ? 'Uno più uno fa due! Questa macchina l’hai costruita tu.' : this.level.first.done;
+      this.say('good', this.counting ? 'Uno più uno fa due! Questa macchina l’hai costruita tu.' : this.level.first.done, this.forward());
     } else {
       this.win(this.def!.star);
-      this.note = note ?? this.def!.done ?? ['Funziona! Tutte le prove sono giuste.', 'Ce l’hai fatta! Il quaderno torna tutto.', 'Perfetto, fa proprio quello che serve.'][(this.cur + this.round) % 3];
+      this.say('good', note ?? this.def!.done ?? ['Funziona! Tutte le prove sono giuste.', 'Ce l’hai fatta! Il quaderno torna tutto.', 'Perfetto, fa proprio quello che serve.'][(this.cur + this.round) % 3], this.forward());
     }
     this.party();
+  }
+  /** La mossa che porta avanti, detta con il pulsante che si vede. */
+  private forward() {
+    const label = this.buttons().find((a) => a.main)?.label ?? '';
+    const go = { Avanti: 'Vai avanti', Rimontala: 'Ora rimontala', 'Livello dopo': 'Vai al livello dopo', 'Capitolo dopo': 'Vai al capitolo dopo', 'Mettilo al lavoro': 'Ora mettilo al lavoro' }[label];
+    return go ? go + (this.def?.inside ? ', oppure chiudi la scatola e riprovala.' : '.') : '';
   }
 
   // ---------- gesti del giocatore ----------
@@ -346,10 +382,20 @@ export class Game {
     const q = this.quiz;
     // muovere le leve non basta per spiare; dopo un errore, invece, si può curiosare
     if (this.asking) return void (this.hidden = !this.missed);
-    if (this.phase !== 'ok' && this.phase !== 'ask' && this.phase !== 'right' && !this.solved) this.note = '';
+    if (this.phase === 'try' || (this.phase === 'quiz' && !this.solved)) this.note = null;
     this.hint = '';
     this.look();
+    this.comment();
     if (q?.do === 'both' && !this.solved && ++this.moves >= 2) this.solve(q);
+  }
+
+  /** Sul banco di «Uno più uno» ogni prova fatta con le leve ha il suo commento. */
+  private comment() {
+    if (!this.free || this.phase !== 'try' || this.slow || !this.parts.length || !this.wires.length) return;
+    const o = this.result(this.levers), w = this.wanted(this.levers)!;
+    if (o === null) return this.say('calm', 'Un filo torna indietro e la macchina non riesce a decidersi.');
+    if (!this.counting) return this.say('calm', o === w ? 'Con queste leve è giusto. E con le altre?' : `Con queste leve la lampada deve stare ${lit(w)}.`);
+    this.say('calm', o === w ? 'Qui il numero è giusto. E con le altre leve?' : `Leve su: ${w}. La macchina dice ${o}.`);
   }
 
   private remember() {
@@ -359,7 +405,9 @@ export class Game {
   private edited() {
     this.phase = 'try';
     this.seen = {};
-    this.note = this.hint = '';
+    this.note = null;
+    this.hint = '';
+    this.failed = false;
     this.selected = this.pending = null;
     const ids = new Set(this.parts.map((p) => p.id));
     this.probes = this.probes.filter((p) => ids.has(p));
@@ -391,7 +439,7 @@ export class Game {
     this.selected = null;
     if (this.pending && this.pending !== t && isOutput(this.pending) !== isOutput(t)) return this.connect(this.pending, t);
     this.pending = this.pending === t ? null : t;
-    this.note = '';
+    this.note = null;
     this.emit('tap');
   }
   select(id: string | null) {
@@ -449,7 +497,7 @@ export class Game {
     const gets = GATES[type].inputs === 1 ? `${a}` : `${a} e ${b}`;
     if (does === GATES[type].f(a, b)) {
       if (p.stuck === undefined) this.sharp = false;
-      this.note = `Con queste leve il pezzo ${type} non sbaglia: riceve ${gets} e fa ${does}, come deve.`;
+      this.say('bad', `Con queste leve il pezzo ${type} non sbaglia: riceve ${gets} e fa ${does}, come deve.`, 'Cambia le leve, o guarda un altro pezzo.', p.y > 0.6);
       return this.emit('wrong');
     }
     p.stuck = undefined;
@@ -513,7 +561,7 @@ export class Game {
     this.question = i;
     this.solved = this.asking = this.hidden = false;
     this.cards = [];
-    this.note = '';
+    this.note = null;
     this.selected = null;
     this.moves = 0;
     this.wires = this.whole ?? this.wires;
@@ -523,7 +571,7 @@ export class Game {
     if (!q) {
       this.phase = 'ok';
       this.win(this.def!.star);
-      this.note = this.def!.trick!;
+      this.say('good', this.def!.trick!, this.forward());
       this.page = 'trucchi';
       return this.party();
     }
@@ -534,7 +582,7 @@ export class Game {
   }
   private solve(q: Question) {
     this.solved = true;
-    this.note = q.right;
+    this.say('good', q.right);
     this.emit('right');
     this.later('question', reading(q.right));
     this.store();
@@ -549,11 +597,11 @@ export class Game {
     if (!q || this.solved || this.busy || this.slow || (q.do !== 'touch' && q.do !== 'cut')) return;
     if (rowKey(this.levers) !== rowKey(q.levers!)) {
       this.levers = [...q.levers!];
-      this.note = 'Ho rimesso le leve al loro posto. Adesso tocca il filo.';
+      this.say('info', 'Ho rimesso le leve al loro posto.', 'Adesso tocca il filo.');
       return this.emit('lever');
     }
     if (!this.inner.includes(from)) {
-      this.note = 'Quello è l’ultimo filo. Guarda quelli con la pallina.';
+      this.say('info', 'Quello è l’ultimo filo.', 'Tocca uno di quelli con la pallina.');
       return this.emit('tap');
     }
     if (q.do === 'cut') {
@@ -564,7 +612,7 @@ export class Game {
     }
     if (from === q.wire) return this.solve(q);
     this.selected = 'w' + wireId(this.wires.find((w) => w.from === from)!); // il filo acceso si illumina: di lì la corrente passa
-    this.note = q.wrong!;
+    this.say('bad', q.wrong!);
     this.emit('wrong');
   }
 
@@ -588,7 +636,7 @@ export class Game {
     const me = ++this.run;
     this.setTwin(type);
     this.emit('place');
-    this.note = `Provo tutte le leve con ${type} accanto…`;
+    this.say('calm', `Provo tutte le leve con ${type} accanto…`);
     await this.pause(0.8);
     for (const r of this.rows) {
       if (me !== this.run) return;
@@ -597,7 +645,7 @@ export class Game {
       await this.pause(1);
       if (me !== this.run) return;
       if (this.result(r) !== outputs(this.circuit, r, [TWIN_LAMP])![0]) {
-        this.note = `Con ${this.describe(r)} una lampada è accesa e l’altra no. ${type} non è uguale: prova un altro pezzo.`;
+        this.say('bad', `Con ${this.describe(r)} una lampada è accesa e l’altra no. ${type} non è uguale.`, 'Prova un altro pezzo.');
         this.emit('wrong');
         await this.pause(1.6);
         if (me !== this.run) return;
@@ -617,7 +665,7 @@ export class Game {
   private ask() {
     this.phase = 'ask';
     this.inside = this.bookOpen = this.peeked = false;
-    this.note = '';
+    this.note = null;
     if (this.leverCount === 1) this.levers = [0]; // con il ponte alzato non si vede la risposta
     if (this.level.kind === 'explore' && !isGate(this.level.gate)) this.levers = this.levers.map(() => 0 as Bit);
     this.deal(this.rows.map((levers) => ({ levers })));
@@ -642,11 +690,12 @@ export class Game {
     if (!c.out) {
       this.missed = true;
       this.inside = !q; // la scatola si apre e si vede dove si ferma la corrente
-      this.note = q ? q.wrong! : `Qui resta spenta. Guarda ${this.byHand ? 'la strada' : this.leverCount === 1 ? 'il ponte' : 'i ponti'}: dove si ferma la corrente?`;
+      if (q) this.say('bad', q.wrong!);
+      else this.say('bad', `Qui resta spenta. Guarda ${this.byHand ? 'la strada' : this.leverCount === 1 ? 'il ponte' : 'i ponti'}: dove si ferma la corrente?`, 'Poi tocca un’altra prova.');
       return this.emit('wrong');
     }
     if (this.cards.some((k) => k.out === null && this.result(k.levers))) {
-      this.note = 'Sì, si accende! Ma non è l’unica prova giusta.';
+      this.say('good', 'Sì, si accende! Ma non è l’unica prova giusta.', 'Cercane un’altra.');
       return this.emit('right');
     }
     this.asking = false;
@@ -657,7 +706,7 @@ export class Game {
     this.inside = false;
     this.bookOpen = true;
     const l = this.level, n = this.cards.filter((k) => k.out).length;
-    this.note = l.kind === 'explore' && l.use && l.gate !== 'FILO' ? `${n === 1 ? 'Si accende solo così' : 'Le hai trovate tutte'}: ${isGate(l.gate) ? l.gate : `il ${nameOf(l.gate)}`} adesso è tuo!` : 'Giusto! Il ponte non ha più segreti.';
+    this.say('good', l.kind === 'explore' && l.use && l.gate !== 'FILO' ? `${n === 1 ? 'Si accende solo così' : 'Le hai trovate tutte'}: ${isGate(l.gate) ? l.gate : `il ${nameOf(l.gate)}`} adesso è tuo!` : 'Giusto! Il ponte non ha più segreti.', this.forward());
     this.emit('earn');
     this.party();
   }
@@ -671,26 +720,27 @@ export class Game {
     if (!fits(g)) {
       const r = tried.find((r) => GATES[g].f(r[0], r[1]) !== this.seen[rowKey(r)])!;
       this.streak = this.clean = 0;
-      this.note = `Non può essere ${g}: con ${this.describe(r)} la lampada sarebbe ${lit(GATES[g].f(r[0], r[1]))}. Qui invece è ${lit(this.seen[rowKey(r)]!)}.`;
+      this.say('bad', `Non può essere ${g}: con ${this.describe(r)} la lampada sarebbe ${lit(GATES[g].f(r[0], r[1]))}. Qui invece è ${lit(this.seen[rowKey(r)]!)}.`, 'Prova un altro pezzo.');
       return this.emit('wrong');
     }
     const others = MYSTERY.filter((x) => x !== g && fits(x));
     if (others.length) {
-      this.note = `Potrebbe essere. Ma finora anche ${others.join(' e ')} farebbe così. Quale prova ti toglie il dubbio?`;
+      this.say('info', `Potrebbe essere. Ma finora anche ${others.join(' e ')} farebbe così.`, 'Muovi le leve finché non hai più dubbi.');
       return this.emit('tap');
     }
     this.phase = 'right';
     this.streak++;
     this.clean = tried.length <= 2 ? this.clean + 1 : 0;
     this.parts[0].type = g;
-    this.note = `Scoperto: è ${g}! ${tried.length === 1 ? 'Ti è bastata una prova.' : `Ti sono bastate ${tried.length} prove.`}`;
+    const found = `Scoperto: è ${g}! ${tried.length === 1 ? 'Ti è bastata una prova.' : `Ti sono bastate ${tried.length} prove.`}`;
+    this.say('good', found, this.streak >= 3 ? this.forward() : '');
     this.emit('open');
     this.win(0);
     if (this.streak >= 3) this.win(1);
     if (this.clean >= 3) this.win(2);
     if (this.streak === 3) this.party();
     else {
-      this.later('mystery', reading(this.note));
+      this.later('mystery', reading(found));
     }
     this.store();
   }
@@ -699,7 +749,8 @@ export class Game {
   private async test() {
     if (!this.complete) {
       const empty = this.parts.some((p) => !p.type);
-      this.note = empty ? 'C’è ancora un posto vuoto. Scegli un pezzo qui sotto.' : 'C’è un pezzo che non lavora: porta un filo a tutti i suoi morsetti.';
+      if (empty) this.say('bad', 'C’è ancora un posto vuoto.', 'Scegli un pezzo dalla cassetta.');
+      else this.say('bad', 'C’è un pezzo che non lavora.', 'Porta un filo a tutti i suoi morsetti.');
       if (!empty) this.hint = this.def?.hint ?? '';
       return this.emit('wrong');
     }
@@ -712,7 +763,7 @@ export class Game {
       this.levers = [...r];
       const o = this.result(r);
       this.seen[rowKey(r)] = o;
-      this.note = `Provo con ${this.describe(r)}…`;
+      this.say('calm', `Provo con ${this.describe(r)}…`);
       this.emit('lever');
       await this.pause(1);
       if (me !== this.run) return;
@@ -728,22 +779,24 @@ export class Game {
   }
   private fail(r: Bit[], o: number | null) {
     const w = this.wanted(r)!;
+    const again = this.def?.plain && !this.many && this.parts.length === 1 ? 'Prova un altro pezzo.' : 'Cambia qualcosa e riprova.';
+    this.failed = true;
     if (o === null) {
-      this.note = `Con ${this.describe(r)} la macchina non riesce a decidersi.`;
+      this.say('bad', `Con ${this.describe(r)} la macchina non riesce a decidersi.`, 'Cambia un filo e riprova.');
       this.hint = 'Segui i fili con il dito. Ce n’è uno che torna indietro?';
     } else if (this.counting && this.level.kind === 'free') {
-      this.note = `Con ${this.describe(r)} la macchina dice ${o}. Deve dire ${w}.`;
+      this.say('bad', `Con ${this.describe(r)} la macchina dice ${o}. Deve dire ${w}.`, again);
       const lamp = (o & 1) !== (w & 1) ? 1 : 2;
       this.hint = lamp === 1 && !this.hasStar('somma', 1) ? this.level.hint : `Guarda la lampada che vale ${lamp}: qui è ${o & lamp ? 'accesa, ma dovrebbe restare spenta. Segui il filo acceso all’indietro: da dove arriva?' : 'spenta, ma dovrebbe accendersi. In quali prove ti serve accesa?'}`;
     } else if (this.many) {
       const i = this.many.findIndex((_, i) => ((o ^ w) >> i) & 1), on = (o >> i) & 1;
-      this.note = `Guarda «${this.many[i].name}»: con ${this.describe(r)} fa ${on}. Deve fare ${1 - on}.`;
+      this.say('bad', `Guarda «${this.many[i].name}»: con ${this.describe(r)} fa ${on}. Deve fare ${1 - on}.`, again, this.many[i].at > 0.6);
       this.hint = this.def!.hint!;
     } else if (this.def?.weak && w && currents(this.circuit, r).wires.some((c, i) => c.value && isLamp(this.wires[i].to))) {
-      this.note = 'La corrente del termometro arriva alla ventola, ma è troppo piccola per farla girare.';
+      this.say('bad', 'La corrente del termometro arriva alla ventola, ma è troppo piccola per farla girare.', again);
       this.hint = this.def.hint!;
     } else {
-      this.note = `Con ${this.describe(r)} la macchina fa ${o}. Deve fare ${w}.`;
+      this.say('bad', `Con ${this.describe(r)} la macchina fa ${o}. Deve fare ${w}.`, again);
       this.hint = this.level.kind === 'free' ? this.level.first.hint : this.def!.hint!;
     }
     this.emit('wrong');
@@ -755,7 +808,8 @@ export class Game {
     const order = signalOrder(this.circuit);
     this.selected = this.pending = null;
     if (!order) {
-      this.note = this.wires.some((w) => isLamp(w.to)) ? 'Un filo torna indietro: così il segnale gira in tondo.' : 'Prima porta un filo fino alla lampada.';
+      if (this.wires.some((w) => isLamp(w.to))) this.say('bad', 'Un filo torna indietro: così il segnale gira in tondo.', 'Cambia quel filo.');
+      else this.say('bad', 'Il segnale non arriva alla lampada.', 'Prima porta un filo fin lì.');
       return this.emit('wrong');
     }
     this.slow = { at: 0, order };
@@ -802,26 +856,78 @@ export class Game {
 
   // ---------- testi e pulsanti ----------
   title = $derived(this.def?.title ?? this.level.title);
-  message: string = $derived.by(() => {
-    if (this.slow) return this.slowText();
-    if (this.note) return this.note;
+  /** L'obiettivo: che cosa c'è da fare adesso. Resta scritto anche mentre il gioco risponde. */
+  task: string = $derived.by(() => {
     const l = this.level;
-    if (this.phase === 'ask') return `Quando si accende la lampada? ${this.leverCount === 1 ? 'Tocca la prova giusta.' : 'Tocca tutte le prove giuste.'}`;
-    if (this.mode === 'explore' && l.kind === 'explore') return { full: l.full, named: l.named ?? '' }[this.phase as string] ?? l.intro;
-    if (this.quiz) return this.quiz.text;
-    if (this.pending) return 'Ora tocca il morsetto dove deve arrivare il filo.';
-    if (this.def) return this.def.intro;
-    if (l.kind !== 'free') return l.kind === 'mystery' ? l.intro : '';
-    if (this.parts.length) {
-      const o = this.seen[rowKey(this.levers)];
-      if (o === null) return 'Un filo torna indietro e la macchina non riesce a decidersi.';
-      const w = this.wanted(this.levers)!;
-      if (o !== undefined && this.wires.length) {
-        if (!this.counting) return o === w ? 'Con queste leve è giusto. E con le altre?' : `Con queste leve la lampada deve stare ${lit(w)}.`;
-        return o === w ? 'Qui il numero è giusto. E con le altre leve?' : `Leve su: ${w}. La macchina dice ${o}.`;
-      }
+    if (this.slow) return this.dark ? 'Un passo alla volta: tocca «Avanti» e segui la corrente.' : 'La corrente è arrivata in fondo. Tocca «Fine».';
+    if (this.phase === 'ask') {
+      if (this.asking) return `Quando si accende la lampada? ${this.leverCount === 1 ? 'Tocca la prova giusta.' : 'Tocca tutte le prove giuste.'}`;
+      return l.kind === 'explore' && l.use ? 'Il pezzo è tuo. Adesso mettilo al lavoro!' : 'Fatto! Vai al livello dopo.';
     }
-    return !this.counting ? l.first.intro : this.hasStar(l.id, 1) ? l.again : l.intro;
+    if (this.phase === 'right') return this.streak >= 3 ? 'Tre scatole di fila! Vai avanti, oppure continua.' : 'Arriva un’altra scatola.';
+    if (this.phase === 'ok') {
+      if (this.lastRound && this.cur === LEVELS.length - 1) return 'Hai finito l’ultimo livello! Dalla mappa puoi tornare dove vuoi.';
+      if (this.counting) return 'Vai al livello dopo, oppure cerca un’altra soluzione.';
+      return `Fatto! ${this.forward()}`;
+    }
+    if (this.quiz) return this.solved ? 'Giusto! Tocca «Avanti».' : this.quiz.text;
+    if (this.mode === 'explore' && l.kind === 'explore') {
+      if (this.phase === 'full') return l.gate === 'FILO' ? 'Mettiti alla prova: sai già quando si accende?' : isGate(l.gate) ? 'Chiudi la scatola e scopri come si chiama.' : 'Scopri come si chiama questo pezzo.';
+      return this.phase === 'named' ? 'Mettiti alla prova: ricordi quando si accende la lampada?' : l.intro;
+    }
+    if (this.def) return this.def.intro;
+    if (l.kind === 'free') return !this.counting ? l.first.intro : this.hasStar(l.id, 1) ? l.again : l.intro;
+    return l.kind === 'mystery' ? l.intro : '';
+  });
+  /** Quello che il gioco sta dicendo vicino al banco. */
+  bubble: Note | null = $derived.by(() => {
+    if (this.slow) return { n: 0, tone: 'info', text: this.slowText(), move: '' };
+    return this.note ?? (this.pending ? { n: 0, tone: 'calm', text: 'Ora tocca il morsetto dove deve arrivare il filo.', move: '' } : null);
+  });
+  /** Tutto in una frase: la risposta, se c'è, oppure l'obiettivo. */
+  message: string = $derived(this.bubble ? `${this.bubble.text} ${this.bubble.move}`.trim() : this.task);
+
+  // ---------- a chi tocca ----------
+  /** La leva da muovere per arrivare alla prova mancante più vicina. */
+  private untried(): Turn | null {
+    const [moves] = this.rows
+      .filter((r) => !(rowKey(r) in this.seen))
+      .map((r) => r.flatMap((x, i) => (x === this.levers[i] ? [] : [i])))
+      .sort((a, b) => a.length - b.length);
+    if (!moves) return null;
+    if (this.byHand) return moves[0] ? { kind: 'parts', at: ['p1'] } : { kind: 'levers', at: ['A'] };
+    return { kind: 'levers', at: moves.map((i) => 'AB'[i]) };
+  }
+  /** I morsetti senza nemmeno un filo. */
+  private bare() {
+    const used = new Set(this.wires.flatMap((w) => [w.from, w.to]));
+    const pins = this.parts.flatMap((p) => (p.type ? [p.id, ...[0, 1].slice(0, inputsOf(p.type)).map((n) => `${p.id}:${n}`)] : []));
+    return ['A', 'B'].slice(0, this.leverCount).concat(this.def?.battery ? ['P'] : [], this.lamps, pins).filter((t) => !used.has(t));
+  }
+  turn: Turn | null = $derived.by(() => {
+    if (this.busy || this.auto) return null;
+    const press = (id = this.actions.find((a) => a.main)?.id): Turn | null => (id ? { kind: 'action', at: [id] } : null);
+    if (this.asking) return { kind: 'cards', at: [] };
+    if (this.slow || this.solved || (this.phase !== 'try' && this.phase !== 'quiz')) return press();
+    const q = this.quiz;
+    if (q) {
+      if (q.do === 'twin') return { kind: 'tray', at: [] };
+      if (q.do === 'both') return { kind: 'levers', at: ['A'] };
+      return { kind: 'beads', at: q.do === 'probe' ? [q.wire] : this.inner };
+    }
+    // con la scatola misteriosa la prova che basta non si suggerisce
+    if (this.level.kind === 'mystery') return Object.keys(this.seen).length < 2 ? { kind: 'levers', at: ['A', 'B'] } : { kind: 'tray', at: [], late: true };
+    if (this.mode === 'explore' || this.def?.quiz) return this.untried();
+    const parts: Turn = { kind: 'parts', at: this.parts.map((p) => p.id), late: true };
+    if (this.def?.faults) return this.untried() ?? parts;
+    const slots = this.parts.filter((p) => p.slot);
+    if (this.failed) return this.hint ? { ...press('hint')!, late: true } : slots.length ? { kind: 'tray', at: [], late: true } : null;
+    if (slots.some((p) => !p.type || p.type === 'FILO') || (this.loose && !this.parts.length)) return { kind: 'tray', at: [] };
+    const bare = this.bare();
+    if (bare.length) return { kind: 'pins', at: bare, late: !!this.pending };
+    // pezzi da girare e basta: con la leva giù non si vede quale sbaglia
+    if (!slots.length && !this.editable && this.parts.some((p) => turns(p.type))) return this.levers[0] ? parts : { kind: 'levers', at: ['A'] };
+    return press('test');
   });
 
   actions: Action[] = $derived(this.buttons().map((a) => (this.auto?.id === a.id ? { ...a, wait: this.auto.ms } : a)));
@@ -868,6 +974,7 @@ export class Game {
         if (this.level.kind === 'explore' && this.level.gate === 'FILO') return this.ask();
         this.phase = 'named';
         this.inside = false;
+        if (this.level.kind === 'explore') this.say('info', this.level.named ?? '', 'Ora mettiti alla prova.');
         return this.emit('box');
       case 'inside':
         this.inside = !this.inside;
@@ -882,7 +989,7 @@ export class Game {
       case 'question': return this.askQuestion(this.question + 1);
       case 'test': return void this.test();
       case 'hint':
-        this.note = this.hint;
+        this.say('info', this.hint);
         this.hint = '';
         return this.emit('tap');
       case 'tables':
@@ -913,12 +1020,12 @@ export class Game {
       this.parts = this.opened.parts;
       this.wires = this.opened.wires;
       this.opened = null;
-      this.note = this.def!.done!;
+      this.say('good', this.def!.done!, this.forward());
     } else {
       this.opened = { parts: this.parts, wires: this.wires };
       this.parts = [{ id: 'p9', type: this.def!.inside!, x: 0.5, y: 0.5 }];
       this.wires = [{ from: 'A', to: 'p9:0' }, { from: 'B', to: 'p9:1' }, { from: 'p9', to: 'L' }];
-      this.note = `Da fuori è un ${this.def!.inside} come gli altri. Dentro lavorano i tuoi due transistor: muovi le leve!`;
+      this.say('info', `Da fuori è un ${this.def!.inside} come gli altri. Dentro lavorano i tuoi due transistor.`, 'Muovi le leve!');
     }
     this.emit('box');
   }
@@ -932,8 +1039,9 @@ export class Game {
     this.round = 1;
     this.phase = 'try';
     this.seen = {};
+    this.note = null;
+    this.failed = false;
     this.look();
-    if (this.level.kind === 'free') this.note = this.level.intro;
     this.emit('place');
   }
   /** Chi esce dal livello ferma anche i collaudi e i passaggi automatici. */
