@@ -1,0 +1,23 @@
+{
+  "name": "Officina delle invenzioni",
+  "short_name": "Officina",
+  "description": "Un gioco di logica per costruire macchine con ponti, leve, fili e porte logiche.",
+  "lang": "it",
+  "dir": "ltr",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "background_color": "#3d2449",
+  "theme_color": "#3d2449",
+  "categories": ["games", "education", "kids"],
+  "launch_handler": { "client_mode": "focus-existing" },
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "screenshots": [
+    { "src": "schermata-larga.jpg", "sizes": "1280x800", "type": "image/jpeg", "form_factor": "wide", "label": "Due ponti, due leve e una lampada da accendere" },
+    { "src": "schermata-stretta.jpg", "sizes": "780x1560", "type": "image/jpeg", "form_factor": "narrow", "label": "Officina delle invenzioni" }
+  ]
+}

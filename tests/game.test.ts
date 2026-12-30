@@ -55,7 +55,7 @@ const lit = (g: Game, on = 1) => g.cards.flatMap((c, i) => (g.result(c.levers) =
 describe('livelli', () => {
   it('ogni livello di scoperta si completa, e il pezzo va subito al lavoro', async () => {
     for (const l of LEVELS) {
-      if (l.kind !== 'explore') continue;
+      if (l.kind !== 'explore' || !(l.gate === 'FILO' || l.gate in GATES)) continue; // diodo e transistor: components.test.ts
       const g = game(), events: GameEvent[] = [];
       g.on((e) => events.push(e));
       toCards(g, l.id);
@@ -235,7 +235,7 @@ describe('livelli', () => {
     g.start(levelIndex('scale'));
     fillAll(g);
     g.probe('p1'); // il filo C è acceso: non è lui a fermare la luce
-    expect([g.solved, g.selected]).toEqual([false, 'wp3:0']);
+    expect([g.solved, g.selected]).toEqual([false, 'wp1>p3:0']);
     g.flip(0);
     g.touch('p2'); // con altre leve la risposta non vale: tornano al loro posto
     expect([g.solved, g.levers]).toEqual([false, [1, 1]]);

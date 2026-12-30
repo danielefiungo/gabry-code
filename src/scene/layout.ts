@@ -1,4 +1,4 @@
-import { isLamp, partOf } from '../game/circuit';
+import { inputsOf, isLamp, isTransistor, partOf } from '../game/circuit';
 import { TWIN, TWIN_LAMP, type View } from '../game/view';
 
 export type XY = [number, number];
@@ -26,7 +26,7 @@ export class Layout {
   fromTop(f: number) { return this.H / 2 - f * this.H; }
 
   get partScale() {
-    if (this.view.free) return this.narrow ? 0.8 : 0.92;
+    if (this.view.loose) return this.narrow ? 0.8 : 0.92;
     if (this.view.parts.filter((p) => p.id !== TWIN).length === 1) return this.narrow ? 1.2 : 1.4;
     return this.narrow ? 0.86 : 1.04;
   }
@@ -37,15 +37,16 @@ export class Layout {
   /** Distanza dei pezzi dal bordo del pannello: sui banchi già montati gli spazi tra i morsetti sono tutti uguali. */
   private get margin() {
     const s = this.partScale;
-    const gap = this.view.free ? (this.narrow ? 0.5 : 0.8) : (this.right - this.left - 4 * PIN_X * s) / 3;
+    const gap = this.view.loose ? (this.narrow ? 0.5 : 0.8) : (this.right - this.left - 4 * PIN_X * s) / 3;
     return PIN_X * s + Math.max(0.34, Math.min(1.15, gap));
   }
   lever(i: number): XY {
-    const f = this.view.levers.length === 1 ? 0.47 : this.view.free ? [0.2, 0.52][i] : [0.25, 0.68][i];
+    const f = this.view.levers.length === 1 ? 0.47 : this.view.loose ? [0.2, 0.52][i] : [0.25, 0.68][i];
     return [this.left - this.LW * 0.52, this.fromTop(f)];
   }
   lamp(id: string): XY {
-    return [this.W / 2 - this.RW * 0.48, this.fromTop(id === 'L1' ? 0.17 : id === 'L2' ? 0.5 : id === TWIN_LAMP ? 0.875 : 0.47)];
+    const at = this.view.lamps.find((l) => l.id === id)?.at;
+    return [this.W / 2 - this.RW * 0.48, this.fromTop(at ?? (id === 'L1' ? 0.17 : id === 'L2' ? 0.5 : id === TWIN_LAMP ? 0.875 : 0.47))];
   }
   part(p: { x: number; y: number }): XY {
     const m = this.margin;
@@ -60,24 +61,35 @@ export class Layout {
   inside([x, y]: XY) {
     return x > this.left && x < this.right && Math.abs(y) < this.H / 2;
   }
-  /** Quanti ingressi mostra un pezzo: uno solo per NOT e per il posto vuoto con una leva. */
+  /** La pila sdraiata in alto a sinistra: la punta tocca il suo morsetto. */
+  get battery(): XY {
+    return [this.left + 0.66, this.fromTop(0.14)];
+  }
+  /** Un transistor, o il posto vuoto che lo aspetta: la strada in alto, il comando in basso. */
+  bridge(p: View['parts'][number]) {
+    return isTransistor(p.type) || (!p.type && this.view.battery);
+  }
+  /** Quanti ingressi mostra un pezzo: il posto vuoto ne ha quanti le leve. */
   inputs(p: View['parts'][number]) {
-    return p.type === 'NOT' || (!p.type && !p.box && this.view.levers.length === 1) ? 1 : 2;
+    if (this.bridge(p) || p.box) return 2;
+    return p.type ? inputsOf(p.type) : this.view.levers.length;
   }
   pin(t: string, at?: XY): XY {
     if (t === 'A' || t === 'B') return [this.left, this.lever(t === 'A' ? 0 : 1)[1]];
+    if (t === 'P') return [this.battery[0] + 1.05, this.battery[1]];
     if (isLamp(t)) return [this.right, this.lamp(t)[1]];
     const p = this.view.parts.find((p) => p.id === partOf(t));
     if (!p) return [0, 0];
     const [x, y] = at ?? this.part(p);
     const s = this.scaleOf(p.id);
     const n = t.split(':')[1];
-    if (n === undefined) return [x + PIN_X * s, y];
+    if (n === undefined) return [x + PIN_X * s, y + (this.bridge(p) ? PIN_Y * s : 0)];
     return [x - PIN_X * s, y + (this.inputs(p) === 1 && n === '0' ? 0 : (n === '0' ? 1 : -1) * PIN_Y * s)];
   }
   pins(): string[] {
     return [
       ...this.view.levers.map((_, i) => 'AB'[i]),
+      ...(this.view.battery ? ['P'] : []),
       ...this.view.lamps.map((l) => l.id),
       ...this.view.parts.flatMap((p) => [p.id, p.id + ':0', ...(this.inputs(p) === 2 ? [p.id + ':1'] : [])]),
     ];

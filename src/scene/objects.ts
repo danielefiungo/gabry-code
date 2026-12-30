@@ -1,8 +1,10 @@
-// Gli oggetti che la macchina fa funzionare: lampada, frigo, cassaforte, campanello, parcheggio, scale, porta, cinture, irrigatore, trenino.
+// Gli oggetti che la macchina fa funzionare: lampada, frigo, cassaforte, campanello, parcheggio, scale, porta, cinture, irrigatore, trenino,
+// antifurto, gattaiola, albero, ventola, lampione, lucine e semaforo.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Bit } from '../game/circuit';
 import type { ObjectKind } from '../game/levels';
+import { halo, lens } from './components';
 import { C, Label, ball, box, disc, ease, glowTexture, mat, mesh, metal, type Tweens } from './kit';
 
 export interface Thing {
@@ -655,6 +657,332 @@ function train(tw: Tweens): Thing {
   };
 }
 
+/** Casa con l'antifurto: una finestra che si apre (A) e qualcuno in casa (B). */
+function alarm(tw: Tweens): Thing {
+  const group = new THREE.Group();
+  const wall = mat('#f0dcb4', { rough: 0.8 }), trim = mat(C.white, { rough: 0.4 }), roof = mat('#b5523c', { rough: 0.7 }), stone = mat('#a9b3b1', { rough: 0.9 });
+  const top = new THREE.Shape([[-1.32, 0], [1.32, 0], [0.62, 0.72], [-0.62, 0.72]].map(([x, y]) => new THREE.Vector2(x, y)));
+  const tiles = mesh(new THREE.ExtrudeGeometry(top, { depth: 0.7, bevelEnabled: true, bevelSize: 0.03, bevelThickness: 0.03, bevelSegments: 2 }), roof, 0, 0.42, 0.02);
+  group.add(box(2.24, 1.9, 0.56, wall, 0, -0.48, 0.28, 0.05), tiles, box(2.5, 0.16, 1.05, stone, 0, -1.47, 0.5, 0.05));
+  const dark = new THREE.MeshStandardMaterial({ color: '#2a3a44', roughness: 0.8 }), room = new THREE.MeshStandardMaterial({ color: '#2a3a44', roughness: 0.8 });
+  for (const x of [-0.55, 0.55]) group.add(box(0.98, 0.09, 0.2, trim, x, -0.98, 0.64, 0.03), box(0.9, 1.02, 0.05, trim, x, -0.44, 0.57, 0.02));
+  weld(group);
+  group.add(mesh(new THREE.PlaneGeometry(0.74, 0.86), dark, -0.55, -0.44, 0.6), mesh(new THREE.PlaneGeometry(0.74, 0.86), room, 0.55, -0.44, 0.6));
+  group.add(box(0.05, 0.86, 0.04, trim, 0.55, -0.44, 0.86, 0.01), box(0.76, 0.05, 0.04, trim, 0.55, -0.3, 0.86, 0.01));
+  // le due ante della finestra di sinistra
+  const glass = new THREE.MeshStandardMaterial({ color: '#bfe6f2', roughness: 0.1, transparent: true, opacity: 0.55, depthWrite: false });
+  const panes = [-1, 1].map((s) => {
+    const g = new THREE.Group(), frame = new THREE.Group();
+    for (const x of [0.03, 0.34]) frame.add(box(0.06, 0.88, 0.05, trim, -s * x, 0, 0, 0.01));
+    for (const y of [-0.41, 0.41]) frame.add(box(0.37, 0.06, 0.05, trim, -s * 0.185, y, 0, 0.01));
+    const pane = mesh(new THREE.PlaneGeometry(0.3, 0.8), glass, -s * 0.185, 0, 0);
+    pane.castShadow = false;
+    g.add(weld(frame), pane);
+    g.position.set(-0.55 + s * 0.37, -0.44, 0.64);
+    group.add(g);
+    return g;
+  });
+  const someone = doll(C.leverB, '#5a3a24');
+  group.add(someone);
+  const siren = new THREE.Group(), red = new THREE.MeshStandardMaterial({ color: '#8f2f24', roughness: 0.2 });
+  siren.position.set(0, 1.18, 0.42);
+  siren.add(box(0.62, 0.14, 0.5, mat('#3c4448', { rough: 0.5 }), 0, 0, 0, 0.04), mesh(new THREE.SphereGeometry(0.25, 24, 14, 0, Math.PI * 2, 0, Math.PI / 2), red, 0, 0.06, 0));
+  const glow = halo('#ff4a30', 3.4, 0.6, true);
+  siren.add(glow);
+  group.add(siren);
+  const wave = new THREE.MeshBasicMaterial({ color: '#ff6a4a', transparent: true, opacity: 0 });
+  for (const s of [0, Math.PI])
+    for (const i of [0, 1]) {
+      const a = new THREE.Mesh(new THREE.TorusGeometry(0.52 + i * 0.24, 0.045, 8, 18, 0.9), wave);
+      a.position.set(0, 1.26, 0.5);
+      a.rotation.z = s - 0.45;
+      group.add(a);
+    }
+  const open = slider(tw, 0.5, (x) => panes.forEach((p, i) => (p.rotation.y = (i ? 1 : -1) * 1.9 * x)));
+  const cold = new THREE.Color('#2a3a44'), warm = new THREE.Color('#ffd98a'), black = new THREE.Color('#000'), hot = new THREE.Color('#ffb52e');
+  const home = slider(tw, 0.5, (x) => {
+    room.color.lerpColors(cold, warm, x);
+    room.emissive.lerpColors(black, hot, x * 0.5);
+    someone.visible = x > 0.01;
+    someone.position.set(0.55, -0.92 - (1 - x) * 0.5, 0.68);
+    someone.scale.set(0.72, 0.72 * Math.max(0.01, x), 0.4);
+  });
+  let on = false;
+  const shine = (k: number) => {
+    red.color.set(k > 0.02 ? '#ff4a30' : '#8f2f24');
+    red.emissive.set('#ff2a10');
+    red.emissiveIntensity = k;
+    glow.visible = k > 0.02;
+    glow.material.opacity = 0.8 * k;
+    wave.opacity = k * 0.9;
+  };
+  return {
+    group,
+    set(v, levers, instant) {
+      on = !!v;
+      open(levers[0], instant);
+      home(levers[1], instant);
+      shine(on ? 0.8 : 0);
+    },
+    tick(_dt, t) {
+      if (on && !tw.calm) shine(0.55 + 0.45 * Math.sin(t * 7));
+    },
+  };
+}
+
+/** Gattaiola: il gatto con il collarino (A), il giorno e la notte (B). */
+function cat(tw: Tweens): Thing {
+  const group = new THREE.Group();
+  const wood = mat('#9a6236', { rough: 0.7 }), plank = mat('#855129', { rough: 0.7 }), trim = mat(C.white, { rough: 0.4 }), stone = mat('#a9b3b1', { rough: 0.9 });
+  const sky = new THREE.MeshStandardMaterial({ color: '#a9def2', roughness: 0.8 });
+  group.add(box(2.5, 0.2, 1.3, stone, 0, -1.45, 0.62, 0.05), box(1.5, 2.6, 0.3, wood, 0.42, -0.05, 0.2, 0.05));
+  for (const x of [-0.02, 0.42, 0.86]) group.add(box(0.04, 2.5, 0.02, plank, x, -0.05, 0.355, 0.005));
+  for (const [w, h, x, y] of [[0.12, 2.75, -0.38, 0], [0.12, 2.75, 1.22, 0], [1.72, 0.12, 0.42, 1.32]]) group.add(box(w, h, 0.42, trim, x, y, 0.24, 0.03));
+  group.add(ball(0.08, mat(C.brass, { metal: 0.6, rough: 0.3 }), 0.98, 0.1, 0.45), box(1.06, 1.0, 0.08, trim, 0.42, -0.84, 0.38, 0.03));
+  weld(group);
+  // la finestrella in alto fa vedere se è giorno o notte
+  group.add(box(0.98, 0.78, 0.06, trim, 0.42, 0.72, 0.37, 0.02), mesh(new THREE.PlaneGeometry(0.84, 0.64), sky, 0.42, 0.72, 0.41));
+  const sun = disc(0.17, 0.05, mat('#ffcf3f', { glow: 0.5 }), 0, 0, 0.44), moon = new THREE.Group();
+  const crescent = new THREE.Shape();
+  crescent.absarc(0, 0, 0.18, -1.2, Math.PI * 2 - 3.4, false);
+  crescent.absarc(0.1, 0.05, 0.15, Math.PI * 2 - 3.55, -1.0, true);
+  moon.add(mesh(new THREE.ShapeGeometry(crescent), mat('#fff3c4', { glow: 0.5 })));
+  for (const [x, y] of [[-0.27, 0.15], [0.3, -0.14], [0.25, 0.2]]) moon.add(disc(0.025, 0.02, mat('#fff3c4', { glow: 0.5 }), x, y, 0, 8));
+  group.add(sun, moon);
+  const inside = new THREE.MeshStandardMaterial({ color: '#33262a', roughness: 0.9 });
+  group.add(mesh(new THREE.PlaneGeometry(0.86, 0.84), inside, 0.42, -0.84, 0.43));
+  const flap = new THREE.Group();
+  flap.position.set(0.42, -0.43, 0.46);
+  flap.add(box(0.84, 0.82, 0.06, mat(C.coral, { rough: 0.45 }), 0, -0.41, 0, 0.03));
+  const paw = mat(C.white, { rough: 0.5 });
+  flap.add(disc(0.11, 0.03, paw, 0, -0.5, 0.04), ...[-0.15, -0.05, 0.05, 0.15].map((x) => disc(0.045, 0.03, paw, x, -0.32 - Math.abs(x) * 0.5, 0.04, 14)));
+  group.add(flap);
+  // il gatto, seduto davanti alla porta
+  const fur = mat('#e8923c', { rough: 0.85 }), pale = mat('#fbe3c2', { rough: 0.9 }), ink = mat(C.ink, { rough: 0.3 });
+  const kitty = new THREE.Group(), body = dot(0.33, fur, 0, 0.32, 0);
+  body.scale.set(0.95, 1.12, 0.85);
+  kitty.add(body, dot(0.2, pale, 0, 0.3, 0.16), dot(0.29, fur, 0, 0.84, 0.06), dot(0.11, pale, 0, 0.77, 0.28), dot(0.035, mat(C.pink), 0, 0.82, 0.38), dot(0.04, ink, -0.11, 0.89, 0.31), dot(0.04, ink, 0.11, 0.89, 0.31));
+  for (const s of [-1, 1]) {
+    const ear = mesh(new THREE.ConeGeometry(0.1, 0.2, 10), fur, s * 0.17, 1.11, 0.04);
+    ear.rotation.z = -s * 0.25;
+    kitty.add(ear, dot(0.1, pale, s * 0.14, 0.05, 0.24));
+  }
+  const tail = new THREE.CatmullRomCurve3([[-0.2, 0.12, -0.08], [-0.5, 0.12, 0], [-0.6, 0.36, 0], [-0.5, 0.58, 0]].map(([x, y, z]) => new THREE.Vector3(x, y, z)));
+  kitty.add(mesh(new THREE.TubeGeometry(tail, 24, 0.065, 8), fur), dot(0.065, pale, -0.5, 0.58, 0));
+  weld(kitty);
+  const collar = new THREE.Group(), band = mesh(new THREE.TorusGeometry(0.21, 0.05, 10, 28), mat(C.leverA, { rough: 0.35 }));
+  band.rotation.x = Math.PI / 2 - 0.25;
+  collar.add(band, dot(0.075, mat('#ffc62e', { rough: 0.25, metal: 0.4 }), 0, -0.09, 0.24));
+  collar.position.set(0, 0.62, 0.05);
+  kitty.add(collar);
+  group.add(kitty);
+  const light = new Light(2.4, 5, 0.5);
+  light.group.position.set(0.42, -0.84, 0);
+  group.add(light.group);
+  const day = new THREE.Color('#a9def2'), dusk = new THREE.Color('#26345f'), cold = new THREE.Color('#33262a'), warm = new THREE.Color('#ffe19a'), black = new THREE.Color('#000'), hot = new THREE.Color('#ffb52e');
+  const night = slider(tw, 0.5, (x) => {
+    sky.color.lerpColors(day, dusk, x);
+    sun.position.set(0.42, 0.74 - x * 0.7, 0.44);
+    moon.position.set(0.42, 0.72 + (1 - x) * 0.7, 0.43);
+    sun.visible = x < 0.5;
+    moon.visible = x >= 0.5;
+    sun.scale.setScalar(Math.max(0.01, 1 - x * 2));
+    moon.scale.setScalar(Math.max(0.01, x * 2 - 1));
+  });
+  const wear = slider(tw, 0.4, (x) => {
+    collar.visible = x > 0.01;
+    collar.scale.setScalar(Math.max(0.001, x));
+  }, ease.back);
+  const open = slider(tw, 0.55, (x) => {
+    flap.rotation.x = -1.75 * x;
+    inside.color.lerpColors(cold, warm, x);
+    inside.emissive.lerpColors(black, hot, x * 0.6);
+    light.level(x * 0.4);
+    // il gatto si avvicina quando può passare
+    kitty.position.set(-0.72 + 0.3 * x, -1.35 + Math.abs(Math.sin(x * Math.PI * 2)) * 0.12, 0.95);
+    kitty.rotation.y = 0.25 + 0.35 * x;
+  });
+  return {
+    group,
+    set(v, levers, instant) {
+      open(v, instant);
+      wear(levers[0], instant);
+      night(levers[1], instant);
+    },
+  };
+}
+
+/** L'albero: la stella in punta si accende quando la corrente arriva in fondo alla fila. */
+function tree(tw: Tweens): Thing {
+  const group = new THREE.Group(), green = mat('#3f8f52', { rough: 0.85 }), pot = mat(C.coral, { rough: 0.5 });
+  for (const [y, r, h] of [[-0.62, 1.06, 1.0], [0.0, 0.84, 0.95], [0.58, 0.6, 0.85]]) group.add(mesh(new THREE.ConeGeometry(r, h, 28), green, 0, y, 0.75));
+  group.add(mesh(new THREE.CylinderGeometry(0.16, 0.18, 0.4, 14), mat('#7a4a1f', { rough: 0.8 }), 0, -1.2, 0.75), mesh(new THREE.CylinderGeometry(0.4, 0.3, 0.36, 20), pot, 0, -1.42, 0.75));
+  weld(group);
+  const spots = [[-0.55, -0.9, 1.45], [0.12, -0.86, 1.68], [0.62, -0.72, 1.38], [-0.3, -0.3, 1.5], [0.36, -0.2, 1.42], [-0.12, 0.32, 1.32], [0.2, 0.62, 1.16]];
+  const tints = ['#ff5a4d', '#4aa8ff', '#ffd52e'];
+  const balls = spots.map(([x, y, z], i) => {
+    const b = dot(0.1, lens(tints[i % 3], false), x, y, z);
+    group.add(b);
+    return b;
+  });
+  const star = new THREE.Shape();
+  for (let i = 0; i < 10; i++) {
+    const a = (i / 10) * Math.PI * 2 + Math.PI / 2, q = i % 2 ? 0.15 : 0.35;
+    star.lineTo(Math.cos(a) * q, Math.sin(a) * q);
+  }
+  const gold = new THREE.MeshStandardMaterial({ color: '#8d7a45', roughness: 0.3, emissive: '#ffb300', emissiveIntensity: 0 });
+  group.add(mesh(new THREE.ExtrudeGeometry(star, { depth: 0.1, bevelEnabled: true, bevelSize: 0.03, bevelThickness: 0.03, bevelSegments: 2 }), gold, 0, 1.2, 0.72));
+  const light = new Light(3.6, 8, 0.9);
+  light.group.position.y = 1.2;
+  group.add(light.group);
+  const off = new THREE.Color('#8d7a45'), on = new THREE.Color(C.on);
+  const shine = slider(tw, 0.35, (x) => {
+    gold.color.lerpColors(off, on, x);
+    gold.emissiveIntensity = 0.8 * x;
+    light.level(x * 0.7);
+  }, ease.out);
+  return {
+    group,
+    set(v, _l, instant) {
+      shine(v, instant);
+      balls.forEach((b, i) => (b.material = lens(tints[i % 3], !!v)));
+    },
+  };
+}
+
+/** Ventola da tavolo e termometro: quando fa caldo (A) il rosso sale. */
+function fan(tw: Tweens): Thing {
+  const group = new THREE.Group(), steel = metal('satin'), shell = mat(C.sky, { rough: 0.35 });
+  group.add(mesh(new THREE.CylinderGeometry(0.62, 0.72, 0.2, 32), shell, 0.2, -1.4, 0.6), mesh(new THREE.CylinderGeometry(0.09, 0.11, 0.9, 16), steel, 0.2, -0.9, 0.6), disc(0.3, 0.4, shell, 0.2, 0.25, 0.6));
+  for (const [q, z] of [[0.98, 0.72], [0.98, 1.06], [0.66, 1.12], [0.34, 1.14]]) group.add(mesh(new THREE.TorusGeometry(q, 0.028, 8, 48), steel, 0.2, 0.25, z));
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2, b = box(0.03, 0.9, 0.03, steel, 0.2 - Math.sin(a) * 0.53, 0.25 + Math.cos(a) * 0.53, 1.1, 0.01);
+    b.rotation.z = a;
+    group.add(b);
+  }
+  // il termometro, di fianco
+  group.add(box(0.36, 1.5, 0.12, mat(C.white, { rough: 0.5 }), -1.08, 0.1, 0.3, 0.06), box(0.09, 1.0, 0.03, mat('#cdd6d4'), -1.08, 0.24, 0.37, 0.01));
+  weld(group);
+  const heat = mat('#e8412c', { glow: 0.25 }), column = box(0.09, 1, 0.04, heat, -1.08, 0, 0.385, 0.01);
+  group.add(column, disc(0.11, 0.05, heat, -1.08, -0.38, 0.39, 20));
+  const blades = new THREE.Group(), blue = mat('#e4f3fa', { rough: 0.4 });
+  for (let i = 0; i < 4; i++) {
+    const p = mesh(new THREE.SphereGeometry(0.36, 18, 12), blue);
+    p.scale.set(0.62, 1.15, 0.12);
+    p.position.set(-Math.sin((i * Math.PI) / 2) * 0.46, Math.cos((i * Math.PI) / 2) * 0.46, 0);
+    p.rotation.set(0, 0.45, (i * Math.PI) / 2, 'ZYX');
+    blades.add(p);
+  }
+  blades.add(disc(0.17, 0.2, mat(C.coral, { rough: 0.35 }), 0, 0, 0.03));
+  weld(blades).position.set(0.2, 0.25, 0.92);
+  group.add(blades);
+  const warm = slider(tw, 0.5, (x) => {
+    const h = 0.2 + 0.72 * x;
+    column.scale.y = h;
+    column.position.y = -0.27 + h / 2;
+  });
+  let on = false, speed = 0;
+  return {
+    group,
+    set(v, levers, instant) {
+      on = !!v;
+      if (instant) speed = on ? 1 : 0;
+      warm(levers[0], instant);
+    },
+    tick(dt) {
+      if (tw.calm) return void (blades.rotation.z = on ? 0.6 : 0);
+      speed += ((on ? 1 : 0) - speed) * Math.min(1, dt * 2.2);
+      blades.rotation.z -= speed * dt * 13;
+    },
+  };
+}
+
+/** Il lampione della strada: con il sole (A) resta spento. */
+function lamppost(tw: Tweens): Thing {
+  const group = new THREE.Group(), iron = mat('#2f3b40', { rough: 0.45, metal: 0.3 });
+  const sky = new THREE.MeshStandardMaterial({ color: '#26345f', roughness: 0.8 }), hill = new THREE.MeshStandardMaterial({ color: '#2f5a48', roughness: 0.9 });
+  group.add(box(2.5, 2.9, 0.3, sky, 0, 0.05, 0.15, 0.14));
+  const slope = new THREE.Shape();
+  slope.moveTo(-1.24, -1.36);
+  slope.lineTo(1.24, -1.36);
+  slope.lineTo(1.24, -0.72);
+  slope.quadraticCurveTo(0.35, -0.3, -1.24, -1.05);
+  group.add(mesh(new THREE.ExtrudeGeometry(slope, { depth: 0.08, bevelEnabled: false }), hill, 0, 0, 0.3), box(2.5, 0.2, 0.9, mat('#8a9290', { rough: 0.9 }), 0, -1.4, 0.45, 0.05));
+  const post = new THREE.Group();
+  post.position.set(0.45, 0, 0.72);
+  post.add(mesh(new THREE.CylinderGeometry(0.06, 0.09, 2.0, 16), iron, 0, -0.36, 0), mesh(new THREE.CylinderGeometry(0.16, 0.2, 0.2, 16), iron, 0, -1.24, 0), mesh(new THREE.CylinderGeometry(0.2, 0.12, 0.08, 16), iron, 0, 0.62, 0), mesh(new THREE.ConeGeometry(0.36, 0.22, 20), iron, 0, 1.24, 0), dot(0.05, iron, 0, 1.38, 0));
+  group.add(weld(post));
+  const glass = new THREE.MeshStandardMaterial({ color: '#b9c9cc', roughness: 0.15 });
+  group.add(mesh(new THREE.CylinderGeometry(0.3, 0.19, 0.5, 20), glass, 0.45, 0.89, 0.72));
+  const light = new Light(4.2, 11, 0.9);
+  light.group.position.set(0.45, 0.89, 0);
+  const sun = new THREE.Group(), yellow = mat('#ffcf3f', { glow: 0.45 });
+  sun.add(disc(0.28, 0.08, yellow));
+  for (let i = 0; i < 8; i++) {
+    const a = (i * Math.PI) / 4, q = box(0.07, 0.16, 0.05, yellow, -Math.sin(a) * 0.43, Math.cos(a) * 0.43, 0, 0.02);
+    q.rotation.z = a;
+    sun.add(q);
+  }
+  const night = new THREE.Group();
+  for (const [x, y, q] of [[-0.9, 1.1, 0.035], [-0.35, 0.7, 0.025], [-0.75, 0.3, 0.03], [0.05, 1.2, 0.03], [1.0, 0.3, 0.03]]) night.add(disc(q, 0.02, mat('#fff3c4', { glow: 0.6 }), x, y, 0.32, 8));
+  group.add(light.group, weld(sun), night);
+  const dark = new THREE.Color('#26345f'), day = new THREE.Color('#a9def2'), dim = new THREE.Color('#2f5a48'), lawn = new THREE.Color('#6dbb55');
+  const rise = slider(tw, 0.6, (x) => {
+    sky.color.lerpColors(dark, day, x);
+    hill.color.lerpColors(dim, lawn, x);
+    sun.visible = x > 0.02;
+    sun.position.set(-0.62, 0.1 + 0.75 * x, 0.36);
+    sun.scale.setScalar(Math.max(0.001, x));
+    night.visible = x < 0.5;
+  });
+  const off = new THREE.Color('#b9c9cc'), on = new THREE.Color('#fff0b0'), black = new THREE.Color('#000'), hot = new THREE.Color('#ffc53d');
+  const shine = slider(tw, 0.35, (x) => {
+    glass.color.lerpColors(off, on, x);
+    glass.emissive.lerpColors(black, hot, x);
+    light.level(x * 0.8);
+  }, ease.out);
+  return {
+    group,
+    set(v, levers, instant) {
+      rise(levers[0], instant);
+      shine(v, instant);
+    },
+  };
+}
+
+/** Un LED grande, in piedi sul suo zoccolo. */
+const bigLed = (color: string) => (): Thing => {
+  const group = new THREE.Group(), steel = metal('steel');
+  const dome = mesh(new THREE.CapsuleGeometry(0.5, 0.45, 12, 28), lens(color, false), 0, 0.18, 0.72), rim = mesh(new THREE.CylinderGeometry(0.62, 0.62, 0.18, 32), lens(color, false), 0, -0.36, 0.72);
+  for (const x of [-0.18, 0.18]) group.add(mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.5, 10), steel, x, -0.66, 0.72));
+  const glow = halo(color, 4.4, 0.03);
+  group.add(box(1.2, 0.26, 0.6, mat('#2b272d', { rough: 0.5 }), 0, -0.92, 0.42, 0.06), dome, rim, glow);
+  return {
+    group,
+    set(v) {
+      dome.material = rim.material = lens(color, !!v);
+      glow.visible = !!v;
+    },
+  };
+};
+
+/** Una luce del semaforo, con la sua visiera. */
+const signalLight = (color: string) => (): Thing => {
+  const group = new THREE.Group(), shell = mat('#22282b', { rough: 0.5 });
+  const face = disc(0.62, 0.14, lens(color, false), 0, 0, 0.56, 40), glow = halo(color, 5.2, 0.03);
+  const visor = mesh(new THREE.CylinderGeometry(0.72, 0.72, 0.5, 36, 1, true, Math.PI / 2, Math.PI), new THREE.MeshStandardMaterial({ color: '#22282b', roughness: 0.5, side: THREE.DoubleSide }), 0, 0, 0.74);
+  visor.rotation.x = Math.PI / 2;
+  group.add(box(1.8, 1.8, 0.5, shell, 0, 0, 0.25, 0.2), mesh(new THREE.TorusGeometry(0.66, 0.05, 10, 40), shell, 0, 0, 0.56), face, visor, glow);
+  return {
+    group,
+    set(v) {
+      face.material = lens(color, !!v);
+      glow.visible = !!v;
+    },
+  };
+};
+
 export const THINGS: Record<ObjectKind, (tw: Tweens) => Thing> = {
-  bulb, fridge, safe, bell, park, stairs, door, belts, sprinkler, train,
+  bulb, fridge, safe, bell, park, stairs, door, belts, sprinkler, train, alarm, cat, tree, fan, lamppost,
+  ledA: bigLed(C.leverA), ledB: bigLed(C.leverB), green: signalLight('#3ddc6a'), red: signalLight('#ff4a3a'),
 };

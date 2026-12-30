@@ -1,5 +1,5 @@
 <script lang="ts">
-  let { name, off = false }: { name: 'map' | 'music' | 'sound' | 'undo' | 'step' | 'play' | 'home'; off?: boolean } = $props();
+  let { name, off = false }: { name: 'map' | 'music' | 'sound' | 'undo' | 'step' | 'play' | 'home' | 'gear'; off?: boolean } = $props();
   const paths = {
     map: 'M4 6l5-2 6 2 5-2v14l-5 2-6-2-5 2zM9 4v14M15 6v14',
     music: 'M9 18V5l11-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM20 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z',
@@ -8,6 +8,7 @@
     step: 'M5 5l8 7-8 7zM17 5v14',
     play: 'M7 4l13 8-13 8z',
     home: 'M4 11l8-7 8 7v9h-5v-6H9v6H4z',
+    gear: 'M10.1 5.0L10.3 2.1L13.7 2.1L13.9 5.0L15.6 5.6L17.8 3.8L20.2 6.2L18.4 8.4L19.0 10.1L21.9 10.3L21.9 13.7L19.0 13.9L18.4 15.6L20.2 17.8L17.8 20.2L15.6 18.4L13.9 19.0L13.7 21.9L10.3 21.9L10.1 19.0L8.4 18.4L6.2 20.2L3.8 17.8L5.6 15.6L5.0 13.9L2.1 13.7L2.1 10.3L5.0 10.1L5.6 8.4L3.8 6.2L6.2 3.8L8.4 5.6zM15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0z',
   };
 </script>
 

@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { isOutput, partOf, type Bit, type Gate } from '../game/circuit';
+import { ALL_COMPS, ALL_GATES, isElectric, isGate, isOutput, partOf, wireId, type Bit, type Piece } from '../game/circuit';
 import { TWIN_LAMP, type View } from '../game/view';
 import { Bead, Bridges, Lever, PartActor, Pin, Plate, WIRE_Z, WireActor, type Flow } from './actors';
-import { C, Label, PITCH, Tweens, box, disc, dispose, ease, gateBody, holesTexture, mat, mesh, reflect, rod, signal } from './kit';
+import { battery, legs, still } from './components';
+import { C, GATE_COLOR, Label, PITCH, Tweens, box, disc, dispose, ease, gateShape, holesTexture, mat, mesh, reflect, rod, signal } from './kit';
 import { Layout, type XY } from './layout';
 import { THINGS, type Thing } from './objects';
 import { SPREAD, scenery } from './scenery';
@@ -11,17 +12,20 @@ import { SPREAD, scenery } from './scenery';
 export interface StageEvents {
   flip(i: number): void;
   connect(a: string, b: string): void;
-  disconnect(to: string): void;
+  /** il filo «da>a» */
+  disconnect(id: string): void;
   tapPin(t: string): void;
   probe(id: string): void;
   select(id: string | null): void;
   removeSelected(): void;
   movePart(id: string, x: number, y: number): void;
   removePart(id: string): void;
-  place(type: Gate, at: { x: number; y: number }): void;
+  place(type: Piece, at: { x: number; y: number }): void;
   drag(what: 'pick' | 'snap'): void;
   /** un filo toccato come risposta: arriva il pezzo da cui parte */
   touch(from: string): void;
+  /** un pezzo toccato, da girare o da indicare come guasto */
+  tapPart(id: string): void;
   /** lo spazio libero per il banco, misurato adesso; null se non c'è */
   hole(): Rect | null;
 }
@@ -33,7 +37,7 @@ export interface Rect { x: number; y: number; w: number; h: number }
 type Drag =
   | { kind: 'wire'; from: string; detached: string | null; target: string | null; p: XY; start: XY; moved: boolean; origin: string }
   | { kind: 'part'; id: string; off: XY; p: XY; start: XY; moved: boolean }
-  | { kind: 'tray'; type: Gate; p: XY; start: XY; moved: boolean };
+  | { kind: 'tray'; type: Piece; p: XY; start: XY; moved: boolean };
 
 const TILT = 0.44;
 const BEADS = 360;
@@ -66,6 +70,9 @@ export class Stage {
   private beads = new Map<string, Bead>();
   private bridges: Bridges | null = null;
   private plates: Plate[] = [];
+  private pila: THREE.Group | null = null;
+  /** il contorno della scatola aperta, intorno ai suoi transistor */
+  private frameOf: THREE.Group | null = null;
   private cross = new THREE.Group();
   private temp: WireActor;
   private ghost: THREE.Object3D | null = null;
@@ -150,24 +157,29 @@ export class Stage {
   }
 
   /** Immagini dei pezzi per la cassetta e il quaderno, disegnate con gli stessi modelli. */
-  static thumbs(): Record<Gate, string> {
+  static thumbs(): Record<Piece, string> {
     const r = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
     r.setSize(300, 180);
     r.toneMapping = THREE.NeutralToneMapping;
+    const pm = new THREE.PMREMGenerator(r), room = pm.fromScene(new RoomEnvironment(), 0.04).texture;
+    reflect(room);
     const cam = new THREE.PerspectiveCamera(14.8, 300 / 180, 0.1, 50);
     cam.position.set(0, -2.6, 5.9);
     cam.lookAt(0, 0, 0.1);
-    const out = {} as Record<Gate, string>;
-    for (const g of ['AND', 'OR', 'NOT', 'NAND'] as Gate[]) {
-      const s = new THREE.Scene();
+    const out = {} as Record<Piece, string>;
+    for (const t of [...ALL_GATES, ...ALL_COMPS]) {
+      const s = new THREE.Scene(), body = still(t);
       const sun = new THREE.DirectionalLight('#fff4e0', 2.6);
       sun.position.set(-3, 4, 6);
-      s.add(new THREE.HemisphereLight('#ffffff', '#b89a78', 2), sun, gateBody(g));
-      const m = mat('#24474b', { rough: 0.5 });
-      for (const y of g === 'NOT' ? [0] : [0.4, -0.4]) s.add(rod(new THREE.Vector3(-1.2, y, 0.3), new THREE.Vector3(-0.7, y, 0.3), 0.075, m));
-      s.add(rod(new THREE.Vector3(0.7, 0, 0.3), new THREE.Vector3(1.2, 0, 0.3), 0.075, m));
+      s.add(new THREE.HemisphereLight('#ffffff', '#b89a78', 2), sun, body);
+      const m = mat('#24474b', { rough: 0.5 }), bridge = t === 'NPN' || t === 'PNP';
+      for (const { n, x, y } of legs(t, isGate(t) && t !== 'NOT', bridge)) {
+        const side = n === 2 ? 1 : -1;
+        s.add(rod(new THREE.Vector3(side * 1.2, y, 0.3), new THREE.Vector3(side * x, y, 0.3), 0.075, m));
+      }
+      if (bridge) body.position.y = -0.03;
       r.render(s, cam);
-      out[g] = r.domElement.toDataURL('image/png');
+      out[t] = r.domElement.toDataURL('image/png');
     }
     r.dispose();
     r.forceContextLoss();
@@ -345,7 +357,7 @@ export class Stage {
       if (!a) {
         const holder = new THREE.Group();
         const thing = THINGS[s.kind](this.tw), ask = new Label(1.5, 1.5, 118).text('?', '#ffffff');
-        const k = (l.narrow ? 0.82 : 1.08) * (s.id === 'L1' ? 0.68 : s.id === 'L2' ? 0.86 : s.id === TWIN_LAMP ? 0.62 : 1);
+        const k = (l.narrow ? 0.82 : 1.08) * (s.size ?? (s.id === 'L1' ? 0.68 : s.id === 'L2' ? 0.86 : s.id === TWIN_LAMP ? 0.62 : 1));
         thing.group.scale.setScalar(k);
         ask.position.set(0, 0.25 * k, 2);
         ask.renderOrder = 6;
@@ -381,7 +393,8 @@ export class Stage {
       this.bridges = null;
       this.tw.run(0.3, (k) => b.group.scale.setScalar(Math.max(0.001, 1 - k)), { key: b.group, end: () => dispose(b.group) });
     }
-    this.bridges?.set(v.levers.map((q) => q.on), v.hidden, instant);
+    this.bridges?.set(v, instant);
+    this.drawBattery(instant);
 
     const parts = bridging ? [] : v.parts;
     for (const [id, a] of this.parts)
@@ -417,6 +430,44 @@ export class Stage {
       this.plates[1].set(v.plates.says, v.plates.says !== null && v.plates.says !== v.plates.up, instant);
     }
     this.placeCross();
+  }
+
+  /** La pila e il contorno della scatola: arrivano con il banco, spariscono quando la scatola si chiude. */
+  private drawBattery(instant: boolean) {
+    const v = this.view!, l = this.layout;
+    if (v.battery && !this.pila) {
+      this.pila = battery();
+      this.pila.rotation.z = -Math.PI / 2;
+      this.pila.scale.setScalar(0.7);
+      this.pila.position.set(...l.battery, 0.34);
+      for (const c of this.pila.children) if (c instanceof Label) c.rotation.z = Math.PI / 2;
+      this.deck.add(this.pila);
+    }
+    if (v.frame && !this.frameOf) {
+      // la sagoma della porta logica, stirata su tutta la zona di lavoro
+      const w = l.right - l.left, h = l.H - 2 * RAIL, sx = (w - 0.7) / 1.6, sy = (h - 0.34) / 1.34;
+      const pts = gateShape(v.frame).getPoints(40).map((p) => new THREE.Vector3(p.x * sx + 0.12 * sx, p.y * sy, 0));
+      const g = (this.frameOf = new THREE.Group()), color = GATE_COLOR[v.frame];
+      const line = mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true, 'catmullrom', 0), 260, 0.06, 8, true), mat(color, { rough: 0.4 }), 0, 0, 0.12);
+      const floor = new THREE.Mesh(new THREE.ShapeGeometry(new THREE.Shape(pts.map((p) => new THREE.Vector2(p.x, p.y)))), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.16, depthWrite: false }));
+      floor.position.z = 0.075;
+      const name = new Label(2.2, 0.62, 100).text(v.frame, color);
+      name.position.set(0, v.frame === 'AND' ? -h / 2 + 0.62 : -0.5, 0.1); // dove non ci sono pezzi
+      g.add(line, floor, name);
+      if (v.frame === 'NAND') g.add(disc(0.24, 0.2, mat('#ffffff', { rough: 0.25 }), 0.86 * sx, 0, 0.16));
+      g.position.x = (l.left + l.right) / 2;
+      this.deck.add(g);
+      if (!instant) this.tw.run(0.45, (k) => g.scale.set(Math.max(0.001, k), Math.max(0.001, k), 1), { key: g, ease: ease.out });
+    }
+    const leave = (g: THREE.Group) => this.tw.run(0.32, (k) => g.scale.setScalar(Math.max(0.001, 1 - k)), { key: g, end: () => dispose(g) });
+    if (!v.battery && this.pila) {
+      leave(this.pila);
+      this.pila = null;
+    }
+    if (!v.frame && this.frameOf) {
+      leave(this.frameOf);
+      this.frameOf = null;
+    }
   }
 
   /**
@@ -479,6 +530,7 @@ export class Stage {
     this.plates = [];
     for (const m of [this.parts, this.pins, this.wires, this.beads, this.lamps, this.lampLinks]) m.clear();
     this.bridges = null;
+    this.pila = this.frameOf = null;
     this.temp.group.visible = false;
     if (this.ghost) dispose(this.ghost);
     this.ghost = null;
@@ -495,7 +547,8 @@ export class Stage {
   }
   private valueAt(t: string): Bit | null {
     const v = this.view!;
-    if (t === 'A' || t === 'B') return v.levers[t === 'A' ? 0 : 1].on;
+    if (t === 'P') return 1;
+    if (t === 'A' || t === 'B') return v.levers[t === 'A' ? 0 : 1].on || (v.wires.some((w) => w.from === t && w.back) ? 1 : 0);
     if (t[0] === 'L') return v.lamps.find((l) => l.id === t)!.value;
     const p = v.parts.find((p) => p.id === partOf(t))!;
     const n = t.split(':')[1];
@@ -522,8 +575,7 @@ export class Stage {
     }
   }
   private drawWires() {
-    const v = this.view!, list = v.scene === 'bench' ? v.wires : [];
-    const id = (w: { from: string; to: string }) => w.from + '>' + w.to;
+    const v = this.view!, list = v.scene === 'bench' ? v.wires : [], id = wireId;
     for (const [k, a] of this.wires)
       if (!list.some((w) => id(w) === k)) {
         this.wires.delete(k);
@@ -538,8 +590,9 @@ export class Stage {
         this.deck.add(a.group);
       }
       a.shape(this.pinAt(w.from), this.pinAt(w.to), this.lift(w.from), this.lift(w.to));
+      a.back = w.back;
       a.set(w.value, w.travel, w.selected);
-      a.group.visible = !(this.drag?.kind === 'wire' && this.drag.moved && this.drag.detached === w.to);
+      a.group.visible = !(this.drag?.kind === 'wire' && this.drag.moved && this.drag.detached === id(w));
     }
   }
   private beadPoint(id: string) {
@@ -575,7 +628,7 @@ export class Stage {
       return new THREE.Vector3(x + 0.72 * s, y + 0.86 * s, 0.9);
     }
     const w = v.wires.find((w) => w.selected);
-    return w ? this.wires.get(w.from + '>' + w.to)!.curve.getPoint(this.beads.has(w.from) ? 0.25 : 0.5).add(new THREE.Vector3(0, 0, 0.35)) : null;
+    return w ? this.wires.get(wireId(w))!.curve.getPoint(this.beads.has(w.from) ? 0.25 : 0.5).add(new THREE.Vector3(0, 0, 0.35)) : null;
   }
   private placeCross() {
     const p = this.crossAt();
@@ -601,7 +654,7 @@ export class Stage {
     }
     return best;
   }
-  private pick(e: PointerEvent): { kind: 'cross' | 'probe' | 'pin' | 'lever' | 'part' | 'wire' | 'touch' | 'none'; id: string } {
+  private pick(e: PointerEvent): { kind: 'cross' | 'probe' | 'pin' | 'lever' | 'part' | 'tap' | 'wire' | 'touch' | 'none'; id: string } {
     const v = this.view, l = this.layout, p = this.at(e);
     const none = { kind: 'none' as const, id: '' };
     if (!v) return none;
@@ -619,16 +672,21 @@ export class Stage {
     }
     const b = this.bridges?.hit(p) ?? -1;
     if (b >= 0) return { kind: 'lever', id: String(b) };
+    if (v.scene === 'bench' && v.tap)
+      for (const q of v.parts) {
+        const [x, y] = l.part(q), s = l.scaleOf(q.id);
+        if (Math.abs(p[0] - x) < 0.95 * s && Math.abs(p[1] - y) < 0.8 * s) return { kind: 'tap', id: q.id };
+      }
     const hit = (w: WireActor) => w.distance(this.at(e, 0.8)) < 0.32 || w.distance(p) < 0.24;
     if (v.scene === 'bench' && v.touch) for (const [k, w] of this.wires) if (k[0] === 'p' && hit(w)) return { kind: 'touch', id: k.split('>')[0] };
     if (v.scene === 'bench' && v.editable) {
       const s = l.partScale;
-      if (v.free)
+      if (v.loose)
         for (const q of [...v.parts].reverse()) {
           const [x, y] = l.part(q);
           if (Math.abs(p[0] - x) < 0.95 * s && Math.abs(p[1] - y) < 0.78 * s) return { kind: 'part', id: q.id };
         }
-      for (const [k, w] of this.wires) if (hit(w)) return { kind: 'wire', id: 'w' + k.split('>')[1] };
+      for (const [k, w] of this.wires) if (hit(w)) return { kind: 'wire', id: 'w' + k };
     }
     return none;
   }
@@ -638,6 +696,7 @@ export class Stage {
     this.cam.finish('slide'); // chi ha fretta non aspetta il banco
     const h = this.pick(e), p = this.at(e);
     if (h.kind === 'touch') return this.ev.touch(h.id);
+    if (h.kind === 'tap') return this.ev.tapPart(h.id);
     if (h.kind === 'cross') return this.ev.removeSelected();
     if (h.kind === 'probe') return this.ev.probe(h.id);
     if (h.kind === 'lever') return this.ev.flip(Number(h.id));
@@ -652,7 +711,7 @@ export class Stage {
   };
 
   /** Inizio del trascinamento di un pezzo dalla cassetta (che è HTML). Risolve true se è stato trascinato davvero. */
-  dragFromTray(type: Gate, e: PointerEvent) {
+  dragFromTray(type: Piece, e: PointerEvent) {
     if (this.drag) return;
     this.cam.finish('slide');
     this.drag = { kind: 'tray', type, p: this.at(e, 1), start: [e.clientX, e.clientY], moved: false };
@@ -682,10 +741,11 @@ export class Stage {
       if (Math.hypot(e.clientX - d.start[0], e.clientY - d.start[1]) < 8) return;
       d.moved = true;
       this.ev.drag('pick');
-      if (d.kind === 'wire' && !isOutput(d.from)) {
+      // dove i fili possono incontrarsi se ne aggiunge uno, senza staccare quello che c'è
+      if (d.kind === 'wire' && !isOutput(d.from) && !isElectric(this.view!)) {
         const w = this.view!.wires.find((w) => w.to === d.from);
         if (w) {
-          d.detached = w.to;
+          d.detached = wireId(w);
           d.from = w.from;
         }
       }
@@ -705,7 +765,7 @@ export class Stage {
       this.drawBeads();
     } else {
       if (!this.ghost) {
-        this.ghost = gateBody(d.type);
+        this.ghost = still(d.type);
         this.ghost.scale.setScalar(this.layout.partScale);
         this.deck.add(this.ghost);
       }
@@ -723,7 +783,7 @@ export class Stage {
     this.endDrag();
     if (d.kind === 'wire') {
       if (!d.moved) return this.ev.tapPin(d.origin);
-      if (d.detached && d.target === d.detached) return;
+      if (d.detached && d.target && d.detached === d.from + '>' + d.target) return;
       if (d.detached) this.ev.disconnect(d.detached);
       if (d.target) this.ev.connect(d.from, d.target);
     } else if (d.kind === 'part') {

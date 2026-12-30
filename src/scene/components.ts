@@ -1,0 +1,217 @@
+// I componenti veri: diodo, LED, transistor, ponticello e pila. Le misure sono quelle delle porte logiche di kit.ts.
+import * as THREE from 'three';
+import { isGate, isTransistor, type Bit, type Piece } from '../game/circuit';
+import type { View } from '../game/view';
+import { C, Label, Tweens, ball, box, disc, ease, gateBody, glowTexture, mat, mesh, metal, rod, signal } from './kit';
+
+const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+const BLACK = '#1f1b21';
+/** Altezza della strada e del comando dentro un transistor, dal centro del pezzo. */
+export const ROAD_Y = 0.4;
+
+export type PartState = Pick<View['parts'][number], 'inputs' | 'out' | 'turned' | 'closed' | 'lit'>;
+/** Un pezzo disegnato, con le sue parti che si muovono. */
+export interface Body {
+  group: THREE.Group;
+  set(s: PartState, instant: boolean): void;
+}
+
+/** Freccia piatta verso destra, larga w e alta h, centrata. */
+function arrow(w: number, h: number) {
+  const s = new THREE.Shape(), a = w / 2, b = h / 2;
+  s.moveTo(-a, b * 0.36);
+  s.lineTo(0, b * 0.36);
+  s.lineTo(0, b);
+  s.lineTo(a, 0);
+  s.lineTo(0, -b);
+  s.lineTo(0, -b * 0.36);
+  s.lineTo(-a, -b * 0.36);
+  s.closePath();
+  const m = mesh(new THREE.ExtrudeGeometry(s, { depth: 0.03, bevelEnabled: false }), mat('#ffffff'));
+  m.castShadow = false;
+  return m;
+}
+
+/** Mezzo giro sul posto, sollevandosi un po'. */
+function turner(g: THREE.Group, tw: Tweens) {
+  let angle: number | null = null;
+  return (turned: boolean, instant: boolean) => {
+    const from = angle ?? 0, to = turned ? Math.PI : 0;
+    if (angle === to) return;
+    const first = angle === null;
+    angle = to;
+    const pose = (k: number) => {
+      g.rotation.z = from + (to - from) * k;
+      g.position.z = Math.sin(Math.min(1, Math.max(0, k)) * Math.PI) * 0.7;
+    };
+    if (instant || first) pose(1);
+    else tw.run(0.42, pose, { key: g, ease: ease.inOut });
+  };
+}
+
+/** Il cilindretto nero con la fascia: la freccia è stampata sopra. */
+function diode(tw: Tweens): Body {
+  const group = new THREE.Group(), spin = new THREE.Group();
+  const tube = (r: number, w: number, x: number, m: THREE.Material) => {
+    const o = mesh(new THREE.CylinderGeometry(r, r, w, 32), m, x, 0, 0.42);
+    o.rotation.z = Math.PI / 2;
+    return o;
+  };
+  const sign = arrow(0.78, 0.56);
+  sign.position.set(-0.17, 0, 0.83);
+  spin.add(tube(0.4, 1.3, 0, mat('#1b181c', { rough: 0.35 })), tube(0.408, 0.17, 0.42, mat('#d5dadb', { rough: 0.3 })), tube(0.16, 1.52, 0, metal('steel')), sign);
+  group.add(spin);
+  const turn = turner(spin, tw);
+  return {
+    group,
+    set(s, instant) {
+      turn(s.turned, instant);
+      sign.material = s.lit ? signal(1) : mat('#ffffff');
+    },
+  };
+}
+
+const lenses = new Map<string, THREE.MeshStandardMaterial>();
+/** Plastica colorata: spenta è scura e un po' trasparente, accesa brilla. */
+export function lens(color: string, on: boolean) {
+  const k = color + on;
+  let m = lenses.get(k);
+  if (!m) {
+    m = new THREE.MeshStandardMaterial({ color: new THREE.Color(color).multiplyScalar(0.5), roughness: 0.14, transparent: !on, opacity: on ? 1 : 0.88 });
+    if (on) {
+      m.emissive = new THREE.Color(color);
+      m.emissiveIntensity = 0.75;
+    }
+    lenses.set(k, m);
+  }
+  return m;
+}
+let white: THREE.Texture | undefined;
+/** Luce colorata: di solito si posa sul banco, intorno a quello che è acceso; in aria (float) guarda chi gioca. */
+export function halo(color: string, size: number, z: number, float = false) {
+  white ??= glowTexture('255,255,255', '255,255,255');
+  const look = { map: white, color, transparent: true, depthWrite: false, opacity: 0.6 };
+  const s = float ? new THREE.Sprite(new THREE.SpriteMaterial({ ...look, depthTest: false, blending: THREE.AdditiveBlending })) : new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ ...look, toneMapped: false }));
+  s.scale.setScalar(size);
+  s.position.z = z;
+  s.visible = false;
+  return s;
+}
+
+function led(tw: Tweens, color: string): Body {
+  const group = new THREE.Group(), spin = new THREE.Group();
+  const dome = mesh(new THREE.SphereGeometry(0.4, 28, 20), lens(color, false), 0, 0, 0.36);
+  dome.scale.z = 1.15;
+  const ring = disc(0.47, 0.16, lens(color, false), 0, 0, 0.26), glow = halo(color, 3.6, 0.1);
+  const signs = [-0.6, 0.6].map((x) => {
+    const a = arrow(0.26, 0.4);
+    a.position.set(x, 0, 0.185);
+    return a;
+  });
+  // la fascia chiara sta dalla parte dove guarda la freccia, come nel diodo
+  spin.add(box(1.6, 1.16, 0.16, mat(BLACK, { rough: 0.42 }), 0, 0, 0.1, 0.07), box(0.06, 1.0, 0.03, mat('#d5dadb', { rough: 0.3 }), 0.76, 0, 0.18, 0.01), dome, ring, ...signs);
+  group.add(glow, spin);
+  const turn = turner(spin, tw);
+  return {
+    group,
+    set(s, instant) {
+      turn(s.turned, instant);
+      dome.material = ring.material = lens(color, s.lit);
+      for (const a of signs) a.material = s.lit ? signal(1) : mat('#ffffff');
+      glow.visible = s.lit;
+    },
+  };
+}
+
+const OPEN = -0.62, PIVOT_X = -0.46, PUSH_X = 0.12;
+/**
+ * Un ponte senza manopola. La strada passa in alto; la corrente del comando, in basso, muove uno stantuffo che spinge la lama.
+ * In quello dispettoso (pnp) lo stantuffo è già su e la corrente lo tira giù.
+ */
+export function transistor(tw: Tweens, pnp: boolean): Body {
+  const group = new THREE.Group(), blade = new THREE.Group(), steel = metal('steel');
+  group.add(box(1.56, 1.56, 0.36, mat(BLACK, { rough: 0.42 }), 0, 0, 0.2, 0.16), box(1.3, 1.02, 0.03, mat('#4b4350', { rough: 0.6 }), 0, 0.14, 0.385, 0.01));
+  for (const x of [PIVOT_X, -PIVOT_X]) group.add(disc(0.13, 0.12, steel, x, ROAD_Y, 0.45));
+  const copper = box(1.04, 0.15, 0.1, metal('copper'), 0.46, 0, 0, 0.04), hot = box(0.98, 0.07, 0.03, signal(1), 0.46, 0, 0.055, 0.01);
+  hot.castShadow = false;
+  blade.position.set(PIVOT_X, ROAD_Y, 0.55);
+  blade.add(copper, hot, disc(0.07, 0.16, steel, 0, 0, 0.02, 16));
+  // il comando: entra da sinistra e arriva sotto lo stantuffo
+  const track = rod(V(-0.78, -ROAD_Y, 0.41), V(PUSH_X, -ROAD_Y, 0.41), 0.06, signal(0));
+  const piston = mesh(new THREE.CylinderGeometry(0.06, 0.06, 1, 14), signal(0)), head = box(0.3, 0.09, 0.14, steel, PUSH_X, 0, 0.47, 0.03);
+  const word = new Label(1.16, 0.25, 104, 600).text('comando', '#ffffff');
+  word.position.set(0.02, -0.63, 0.4);
+  group.add(blade, track, ball(0.06, signal(0), PUSH_X, -ROAD_Y, 0.41), piston, head, word);
+  if (pnp) group.add(ball(0.17, mat('#ffffff', { rough: 0.2 }), -0.86, -ROAD_Y, 0.38));
+  // mentre si risponde alle domande il ponte è coperto
+  const lid = new THREE.Group(), q = new Label(0.9, 0.9, 118).text('?', C.on);
+  q.position.z = 0.09;
+  lid.add(box(1.36, 1.1, 0.16, mat('#37303b', { rough: 0.5 }), 0, 0, 0, 0.06), q);
+  lid.position.set(0, 0.14, 0.62);
+  group.add(lid);
+  let angle: number | null = null;
+  const pose = (a: number) => {
+    blade.rotation.z = a;
+    const top = ROAD_Y - 0.1 + Math.tan(a) * (PUSH_X - PIVOT_X), h = top + ROAD_Y;
+    piston.scale.y = h;
+    piston.position.set(PUSH_X, -ROAD_Y + h / 2, 0.44);
+    head.position.y = top;
+  };
+  return {
+    group,
+    set(s, instant) {
+      const m = signal(s.inputs[1]);
+      track.material = piston.material = m;
+      lid.visible = s.closed === null;
+      hot.visible = !!s.closed && s.out === 1;
+      const from = angle ?? OPEN, to = s.closed ? 0 : OPEN, first = angle === null;
+      if (angle === to) return;
+      angle = to;
+      if (instant || first) pose(to);
+      else tw.run(0.34, (k) => pose(from + (to - from) * k), { key: blade, ease: to ? ease.out : ease.back });
+    },
+  };
+}
+
+/** Un filo qualunque, al posto del quale si può mettere un pezzo. */
+function jumper(): Body {
+  const group = new THREE.Group(), wire = rod(V(-0.78, 0, 0.36), V(0.78, 0, 0.36), 0.1, signal(0));
+  group.add(wire);
+  return { group, set: (s) => void (wire.material = signal(s.inputs[0])) };
+}
+
+/** Qualunque pezzo che può stare sul banco. color vale solo per i LED. */
+export function pieceBody(t: Piece, tw: Tweens, color: string = C.coral): Body {
+  if (isGate(t)) return { group: gateBody(t), set() {} };
+  if (isTransistor(t)) return transistor(tw, t === 'PNP');
+  return t === 'DIODO' ? diode(tw) : t === 'LED' ? led(tw, color) : jumper();
+}
+
+/** I piedini di un pezzo: morsetto, altezza, e fin dove entrano nel corpo. */
+export function legs(t: Piece | null, two: boolean, bridge: boolean): { n: 0 | 1 | 2; y: number; x: number }[] {
+  if (bridge) return [{ n: 0, y: ROAD_Y, x: 0.72 }, { n: 1, y: -ROAD_Y, x: 0.72 }, { n: 2, y: ROAD_Y, x: 0.72 }];
+  const x = t === 'OR' ? 0.62 : t && !isGate(t) ? 0.62 : 0.76;
+  return [...(two ? [{ n: 0 as const, y: 0.4, x }, { n: 1 as const, y: -0.4, x }] : [{ n: 0 as const, y: 0, x }]), { n: 2 as const, y: 0, x: isGate(t) || !t ? 0.7 : 0.62 }];
+}
+
+/** La pila, in piedi: la punta è il più. */
+export function battery() {
+  const g = new THREE.Group();
+  const t = new Label(0.78, 0.36, 78).text('pila', '#ffffff'), plus = new Label(0.4, 0.4, 120).text('+');
+  t.position.set(0, -0.2, 0.44);
+  plus.position.set(0, 0.6, 0.44);
+  g.add(
+    mesh(new THREE.CylinderGeometry(0.42, 0.42, 1.15, 28), mat(C.ink, { rough: 0.35 }), 0, -0.18, 0),
+    mesh(new THREE.CylinderGeometry(0.425, 0.425, 0.42, 28), mat(C.on, { rough: 0.35 }), 0, 0.6, 0),
+    mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.16, 20), metal('brass'), 0, 0.88, 0),
+    t, plus,
+  );
+  return g;
+}
+
+/** Il pezzo fermo per le immagini della cassetta: il ponte mostra com'è quando al comando non arriva niente. */
+export function still(t: Piece) {
+  const b = pieceBody(t, new Tweens(), '#ff5a4d');
+  b.set({ inputs: [0, 0], out: 0, turned: false, closed: (t === 'PNP' ? 1 : 0) as Bit, lit: false }, true);
+  return b.group;
+}

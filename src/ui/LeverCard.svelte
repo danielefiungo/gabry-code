@@ -1,6 +1,6 @@
 <script lang="ts">
   import { type Card } from '../game/game.svelte';
-  let { card }: { card: Card } = $props();
+  let { card, arrow = false }: { card: Card; arrow?: boolean } = $props();
   const COLORS = ['#b394ea', '#86d6a0'];
   const at = (i: number) => (card.levers.length === 1 ? 42 : 22 + i * 40);
 </script>
@@ -12,12 +12,21 @@
     <circle cx="42" cy="31" r="21" fill={card.wire ? '#ffd52e' : '#0a2b2f'} stroke="#2a1a12" stroke-width="2.5" />
     <text x="42" y="32" style:fill={card.wire ? '#2a1a12' : '#fff'}>C</text>
   {:else}
-    {#each card.levers as on, i}
+    {#each arrow ? card.levers.slice(0, 1) : card.levers as on, i}
       <rect x={at(i) - 11} y="6" width="22" height="50" rx="7" fill="#c3cfcf" />
       <rect x={at(i) - 3.5} y="14" width="7" height="34" rx="3.5" fill="#1a2c2e" />
       <circle cx={at(i)} cy={on ? 17 : 45} r="13" fill={COLORS[i]} stroke="#2a1a12" stroke-width="2" />
       <text x={at(i)} y={on ? 18 : 46} class="s">{'AB'[i]}</text>
     {/each}
+    {#if arrow}
+      <!-- il diodo, con la freccia nel verso della prova -->
+      <g transform="translate(61 31) rotate({card.levers[1] ? 0 : 180})">
+        <path d="M-22 0H22" stroke="#7f8a90" stroke-width="4" />
+        <rect x="-17" y="-12" width="34" height="24" rx="5" fill="#1f1b21" />
+        <rect x="9" y="-12" width="4" height="24" fill="#d5dadb" />
+        <path d="M-13 -3H-5V-8L6 0L-5 8V3H-13Z" fill="#fff" />
+      </g>
+    {/if}
   {/if}
   <g transform="translate(108 28)">
     {#if card.out}<circle r="22" fill="#ffd52e" opacity="0.45" />{/if}

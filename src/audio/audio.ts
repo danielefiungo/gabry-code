@@ -1,5 +1,5 @@
 // Suoni e musica sintetizzati al volo: nessun file da scaricare.
-import type { Gate } from '../game/circuit';
+import type { Piece } from '../game/circuit';
 import type { GameEvent } from '../game/game.svelte';
 import type { View } from '../game/view';
 import { Music, STEP } from './music';
@@ -7,7 +7,7 @@ import { hz, Synth } from './synth';
 
 const MUSIC_VOLUME = 0.14;
 /** Ogni pezzo ha la sua nota. */
-const NOTE: Record<Gate, number> = { AND: 67, OR: 72, NOT: 76, NAND: 79 };
+const NOTE: Record<Piece, number> = { AND: 67, OR: 72, NOT: 76, NAND: 79, NPN: 72, PNP: 76, DIODO: 79, LED: 84, FILO: 60 };
 
 export class Sound {
   private ctx: AudioContext | null = null;
@@ -18,6 +18,7 @@ export class Sound {
   private beat = 0;
   private when = 0;
   private bellTimer = 0;
+  private wail = false;
   musicOn = true;
   soundOn = true;
 
@@ -77,6 +78,7 @@ export class Sound {
       case 'lever': this.fx.knock(t, 1500, 0.7); this.fx.tone(210, t, 0.09, 0.4, { type: 'triangle', to: 130 }); break;
       case 'pick': this.fx.tone(420, t, 0.07, 0.16, { to: 560 }); break;
       case 'snap': this.fx.tone(1250, t, 0.05, 0.13); break;
+      case 'turn': this.fx.knock(t, 1900, 0.5, 0.05); this.fx.tone(340, t, 0.2, 0.22, { type: 'triangle', to: 620 }); break;
       case 'connect': this.fx.knock(t, 2600, 0.5, 0.04); this.fx.tone(520, t, 0.14, 0.3, { type: 'triangle', to: 880 }); break;
       case 'cut': this.fx.tone(620, t, 0.14, 0.24, { type: 'triangle', to: 260 }); break;
       case 'place': this.fx.knock(t + 0.12, 700, 0.9, 0.1); this.fx.tone(150, t + 0.12, 0.16, 0.5, { to: 80 }); break;
@@ -101,11 +103,13 @@ export class Sound {
 
   /** Confronta due stati del banco e fa suonare quello che è cambiato. */
   watch(prev: View | null, now: View) {
-    const bell = now.lamps[0]?.kind === 'bell' && now.lamps[0].value === 1;
+    const loud = now.lamps.find((l) => (l.kind === 'bell' || l.kind === 'alarm') && l.value === 1), bell = !!loud;
     if (bell && !this.bellTimer) {
       const ring = () => {
         if (!this.ctx || !this.soundOn) return;
         const t = this.ctx.currentTime;
+        // la sirena alterna due note, piano
+        if (loud.kind === 'alarm') return this.fx.tone((this.wail = !this.wail) ? 780 : 590, t, 0.38, 0.1, { type: 'triangle' });
         for (const [m, v] of [[1, 0.2], [2.76, 0.09], [5.4, 0.04]]) this.fx.tone(1180 * m, t, 0.5, v);
       };
       ring();
@@ -131,7 +135,7 @@ export class Sound {
       }
     for (const l of now.lamps) {
       const q = prev.lamps.find((x) => x.id === l.id);
-      if (!q || q.value === l.value || l.kind === 'bell') continue;
+      if (!q || q.value === l.value || l.kind === 'bell' || l.kind === 'alarm') continue;
       if (l.value === 1) {
         this.fx.marimba(l.id === 'L2' ? 79 : 84, t + 0.1, 0.34);
         this.fx.marimba(l.id === 'L2' ? 86 : 91, t + 0.18, 0.2);

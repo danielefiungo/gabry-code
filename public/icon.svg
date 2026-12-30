@@ -1,1 +1,26 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#17616a"/><path d="M4 32h12M48 32h12" stroke="#ffd52e" stroke-width="6"/><path d="M14 14h16a18 18 0 0 1 0 36H14z" fill="#a93a1d" transform="translate(0 3)"/><path d="M14 14h16a18 18 0 0 1 0 36H14z" fill="#f0643f"/><circle cx="51" cy="32" r="5" fill="#fff"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <radialGradient id="tavolo" cx="256" cy="205" r="330" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#e59a3c" /><stop offset=".5" stop-color="#7a4562" /><stop offset="1" stop-color="#3d2449" />
+    </radialGradient>
+    <radialGradient id="vetro" cx="232" cy="176" r="165" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#fffbe0" /><stop offset=".5" stop-color="#ffe15a" /><stop offset="1" stop-color="#ffb81f" />
+    </radialGradient>
+    <clipPath id="bordo"><rect width="512" height="512" rx="112" /></clipPath>
+  </defs>
+  <g clip-path="url(#bordo)">
+    <rect width="512" height="512" fill="url(#tavolo)" />
+    <path d="M-20 424H532" stroke="#1c0d26" stroke-opacity=".45" stroke-width="46" transform="translate(0 14)" />
+    <path d="M-20 420H532" stroke="#ffd52e" stroke-width="46" />
+    <path d="M-20 408H532" stroke="#fff0a0" stroke-width="8" />
+    <g fill="#fff"><circle cx="44" cy="420" r="12" /><circle cx="118" cy="420" r="12" /><circle cx="394" cy="420" r="12" /><circle cx="468" cy="420" r="12" /></g>
+    <rect x="172" y="384" width="168" height="66" rx="16" fill="#a93a1d" />
+    <rect x="172" y="378" width="168" height="60" rx="16" fill="#f0643f" />
+    <path d="M256 62c-74 0-130 56-130 126 0 46 24 78 48 104 14 16 22 28 22 44h120c0-16 8-28 22-44 24-26 48-58 48-104 0-70-56-126-130-126z" fill="url(#vetro)" />
+    <path d="M222 330l-20-104 32 34 22-40 22 40 32-34-20 104" fill="none" stroke="#c8641a" stroke-width="15" stroke-linecap="round" stroke-linejoin="round" />
+    <path d="M160 176c4-38 28-66 62-76" fill="none" stroke="#fff" stroke-width="20" stroke-linecap="round" />
+    <rect x="192" y="322" width="128" height="26" rx="13" fill="#f4f1ec" />
+    <rect x="198" y="346" width="116" height="24" rx="12" fill="#c9c3cc" />
+    <rect x="204" y="366" width="104" height="20" rx="10" fill="#8f8796" />
+  </g>
+</svg>

@@ -1,12 +1,19 @@
 <script lang="ts">
-  import type { Gate } from '../game/circuit';
+  import { isTransistor, type Piece } from '../game/circuit';
   import type { Trick } from '../game/levels';
-  let { trick, thumbs }: { trick: Trick; thumbs: Record<Gate, string> } = $props();
+  let { trick, thumbs }: { trick: Trick; thumbs: Record<Piece, string> } = $props();
 
   const W = 62, H = 37.2; // l'immagine del pezzo dentro lo schema
   const two = $derived(trick.wires.some((w) => w[0] === 'B'));
-  const from = (f: string | number): [number, number] => (f === 'A' ? [16, two ? 30 : 60] : f === 'B' ? [16, 92] : [trick.parts[f as number][1] + 27, trick.parts[f as number][2]]);
-  const to = (p: number | 'L', n?: number): [number, number] => (p === 'L' ? [280, 60] : [trick.parts[p][1] - 27, trick.parts[p][2] + (n ? 8 : -9)]);
+  const pila = $derived(trick.wires.some((w) => w[0] === 'P'));
+  const from = (f: string | number): [number, number] => {
+    if (f === 'P') return [16, 18];
+    if (f === 'A') return [16, two ? (pila ? 56 : 30) : 60];
+    if (f === 'B') return [16, pila ? 98 : 92];
+    const [t, x, y] = trick.parts[f as number];
+    return [x + 27, y - (isTransistor(t) ? 9 : 0)]; // la strada dei transistor passa in alto
+  };
+  const to = (p: number | 'L', n?: number): [number, number] => (p === 'L' ? [280, 60] : [trick.parts[p][1] - 27, trick.parts[p][2] + (trick.parts[p][0] === 'DIODO' ? 0 : n ? 8 : -9)]);
   const path = (a: [number, number], b: [number, number]) => {
     const h = Math.max(14, (b[0] - a[0]) / 2);
     return `M${a}C${a[0] + h},${a[1]} ${b[0] - h},${b[1]} ${b}`;
@@ -21,6 +28,10 @@
     <circle cx="16" cy={from(l)[1]} r="12" fill={l === 'A' ? '#b394ea' : '#86d6a0'} />
     <text x="16" y={from(l)[1] + 5} text-anchor="middle" font-size="14" font-weight="800" fill="#2a1a12">{l}</text>
   {/each}
+  {#if pila}
+    <circle cx="16" cy="18" r="12" fill="#2a1a12" stroke="#ffd52e" stroke-width="3" />
+    <text x="16" y="23" text-anchor="middle" font-size="16" font-weight="800" fill="#ffd52e">+</text>
+  {/if}
   <circle cx="281" cy="60" r="11" fill="var(--on)" />
 </svg>
 

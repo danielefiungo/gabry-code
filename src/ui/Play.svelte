@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { GATES, type Gate } from '../game/circuit';
+  import { MediaQuery } from 'svelte/reactivity';
+  import { COMPS, isGate, meaningOf, nameOf, type Piece } from '../game/circuit';
   import type { Game } from '../game/game.svelte';
   import type { Rect } from '../scene/stage';
   import Icon from './Icon.svelte';
@@ -11,16 +12,19 @@
 
   let { game, thumbs, controls, onhole, ondrag }: {
     game: Game;
-    thumbs: Record<Gate, string>;
+    thumbs: Record<Piece, string>;
     controls: import('svelte').Snippet;
     onhole: (r: Rect) => void;
-    ondrag: (g: Gate, e: PointerEvent) => void;
+    ondrag: (g: Piece, e: PointerEvent) => void;
   } = $props();
 
   let hole: HTMLDivElement;
+  /** dove finisce il banco: le pagine del quaderno che scendono si fermano prima */
+  let floor = $state(0);
   $effect(() => {
     const report = () => {
       const r = hole.getBoundingClientRect();
+      floor = r.bottom;
       onhole({ x: r.x, y: r.y, w: r.width, h: r.height });
     };
     const ro = new ResizeObserver(report);
@@ -30,12 +34,17 @@
     return () => ro.disconnect();
   });
 
+  // le stesse misure delle regole in fondo al file e in Notebook.svelte
+  const upright = new MediaQuery('(max-width: 899px) and (orientation: portrait), (max-width: 699px) and (min-height: 521px)');
+  const lying = new MediaQuery('(max-height: 520px) and (orientation: landscape)');
+  const phone = $derived(upright.current || lying.current);
+
   const mystery = $derived(game.level.kind === 'mystery');
 
   // un tocco sulla cassetta aggiunge il pezzo; un trascinamento lo porta sul banco
   let start: [number, number] | null = null;
   let dragged = false;
-  function press(g: Gate, e: PointerEvent) {
+  function press(g: Piece, e: PointerEvent) {
     dragged = false;
     start = [e.clientX, e.clientY];
     if (e.button || mystery) return;
@@ -45,10 +54,20 @@
   function slide(e: PointerEvent) {
     if (start && Math.hypot(e.clientX - start[0], e.clientY - start[1]) > 8) dragged = true;
   }
-  function tap(g: Gate) {
+  function tap(g: Piece) {
     if (!dragged) game.place(g);
     start = null;
     dragged = false;
+  }
+
+  /** Sul telefono le tabelle non stanno sotto i pezzi: sono già nella pagina «Pezzi» del quaderno. */
+  function act(id: string) {
+    if (id === 'tables' && phone) game.page = game.page === 'pezzi' ? 'prove' : 'pezzi';
+    else game.act(id);
+  }
+  /** In verticale le altre pagine del quaderno scendono sopra il banco: un tocco sul banco le richiude. */
+  function uncover(e: PointerEvent) {
+    if (upright.current && game.page !== 'prove' && (e.target as HTMLElement).tagName === 'CANVAS') game.page = 'prove';
   }
 
   let toast = $state<string[]>([]);
@@ -62,16 +81,45 @@
   });
 </script>
 
-<svelte:window onpointermove={slide} onpointerup={() => setTimeout(() => (dragged = false))} />
-<div class="play">
-  <header>
-    <div class="controls">
-      {@render controls()}
-      <span class="got">{#each game.stars(game.level.id) as s}<Star on={s} size={24} />{/each}</span>
+<svelte:window onpointermove={slide} onpointerup={() => setTimeout(() => (dragged = false))} onpointerdown={uncover} />
+
+{#snippet pieces()}
+  {#if game.cards.length}
+    <div class="tray cards" style="--n:{game.cards.length}">
+      {#each game.cards as c, i}
+        <button class={{ lit: c.out === 1, dark: c.out === 0 }} aria-label="{c.wire === undefined ? game.describe(c.levers) : c.wire ? 'filo C acceso' : 'filo C spento'}{c.out === null ? '' : c.out ? ': accesa' : ': spenta'}" onclick={() => game.choose(i)}><LeverCard card={c} arrow={game.columns.some((c) => c.arrow)} /></button>
+      {/each}
     </div>
-    <div class="panel">
+  {/if}
+  {#if game.tray.length}
+    <div class="tray" style="--n:{game.tray.length}">
+      {#each game.tray as g}
+        <button aria-label="{nameOf(g)}: {meaningOf(g)}" disabled={game.busy || !!game.slow} onpointerdown={(e) => press(g, e)} onclick={() => tap(g)}>
+          <img src={thumbs[g]} alt="" draggable="false" />
+          {#if isGate(g)}<span class="mean">{mystery ? 'È ' + g : meaningOf(g)}</span>{:else}<span>{COMPS[g].name}</span>{/if}
+          {#if game.tables && isGate(g) && !game.free && !phone}<MiniTable gate={g} known={game.knows(g)} />{/if}
+        </button>
+      {/each}
+    </div>
+  {/if}
+{/snippet}
+
+<div class="play" style:--floor="{floor}px">
+  <aside><Notebook {game} {thumbs} /></aside>
+  <nav>{@render controls()}</nav>
+
+  <div class="hole" bind:this={hole}>
+    {#if toast.length}
+      <div class="toast">{#each toast as t}<span><Star on={true} size={30} />{t}</span>{/each}</div>
+    {/if}
+  </div>
+
+  {#if lying.current}<div class="left">{@render pieces()}</div>{/if}
+
+  <footer>
+    <div class="say">
       <div class="text">
-        {#key game.title}<h2><small>{game.cur + 1}</small>{game.title}</h2>{/key}
+        {#key game.title}<h2><small>{game.cur + 1}</small><b>{game.title}</b>{#if game.loose}<em>{game.parts.length === 1 ? '1 pezzo' : `${game.parts.length} pezzi`}</em>{/if}</h2>{/key}
         <p role="status">{game.message}</p>
         {#if mystery}
           <div class="streak">Di fila {#each [0, 1, 2] as i}<u class={{ y: i < game.streak }}></u>{/each}</div>
@@ -80,66 +128,43 @@
           <label>Come la chiami? <input name="nome-macchina" maxlength="12" autocomplete="off" bind:value={game.save.name} onchange={() => game.store()} /></label>
         {/if}
       </div>
-      {#if game.actions.length}
+      {#if game.actions.length || game.canSlow || game.loose}
         <div class="actions">
-          {#each game.actions as a (a.id)}<button class={{ main: a.main, wait: a.wait, tables: a.id === 'tables' }} style:--wait="{a.wait}ms" disabled={game.busy} onclick={() => game.act(a.id)}>{a.label}</button>{/each}
+          {#each game.actions as a (a.id)}<button class={{ main: a.main, wait: a.wait }} style:--wait="{a.wait}ms" disabled={game.busy} onclick={() => act(a.id)}>{a.id === 'tables' && phone ? 'Tabelle' : a.label}</button>{/each}
+          {#if game.canSlow || (game.stepped && game.busy && !game.twin)}<button class="tool" disabled={!game.canSlow} onclick={() => game.act('slow')}><Icon name="step" /><span>Passo passo</span></button>{/if}
+          {#if game.loose}<button class="tool" disabled={!game.canUndo || game.busy || !!game.slow || !game.editable} onclick={() => game.undo()}><Icon name="undo" /><span>Annulla</span></button>{/if}
         </div>
       {/if}
     </div>
-  </header>
-
-  <div class="hole" bind:this={hole}>
-    {#if toast.length}
-      <div class="toast">{#each toast as t}<span><Star on={true} size={30} />{t}</span>{/each}</div>
-    {/if}
-  </div>
-
-  <footer>
-    {#if game.detailed}
-      <div class="tools">
-        <button class={{ gone: !game.canSlow && (!game.busy || game.twin) }} disabled={!game.canSlow} onclick={() => game.act('slow')}><Icon name="step" /> Passo passo</button>
-        {#if game.free}
-          <button disabled={!game.canUndo || game.busy || !!game.slow} onclick={() => game.undo()}><Icon name="undo" /> Annulla</button>
-          <span>{game.parts.length === 1 ? '1 pezzo' : `${game.parts.length} pezzi`}</span>
-        {/if}
-      </div>
-    {/if}
-    {#if game.cards.length}
-      <div class="tray cards" style="--n:{game.cards.length}">
-        {#each game.cards as c, i}
-          <button class={{ lit: c.out === 1, dark: c.out === 0 }} aria-label="{c.wire === undefined ? game.describe(c.levers) : c.wire ? 'filo C acceso' : 'filo C spento'}{c.out === null ? '' : c.out ? ': accesa' : ': spenta'}" onclick={() => game.choose(i)}><LeverCard card={c} /></button>
-        {/each}
-      </div>
-    {/if}
-    {#if game.tray.length}
-      <div class="tray" style="--n:{game.tray.length}">
-        {#each game.tray as g}
-          <button aria-label="{g}: {GATES[g].meaning}" disabled={game.busy || !!game.slow} onpointerdown={(e) => press(g, e)} onclick={() => tap(g)}>
-            <img src={thumbs[g]} alt="" draggable="false" />
-            <span>{mystery ? 'È ' + g : GATES[g].meaning}</span>
-            {#if game.tables && !game.free}<MiniTable gate={g} known={game.knows(g)} />{/if}
-          </button>
-        {/each}
-      </div>
-    {/if}
+    {#if !lying.current}{@render pieces()}{/if}
   </footer>
-  <aside><Notebook {game} {thumbs} /></aside>
 </div>
 
 <style>
-  .play { position: fixed; inset: 0; display: grid; gap: 10px 16px; padding: calc(12px + var(--safe-t)) 16px calc(14px + var(--safe-b)); pointer-events: none; grid-template: 'head side' auto 'hole side' minmax(0, 1fr) 'foot side' auto / minmax(0, 1fr) 316px; }
+  /* il quaderno di lato, il banco in mezzo; testi, pezzi e pulsanti in una fascia sola in basso */
+  .play { position: fixed; inset: 0; display: grid; gap: 10px 16px; padding: calc(12px + var(--safe-t)) 16px 0; pointer-events: none; grid-template: 'hole nav' auto 'hole side' minmax(0, 1fr) 'dock dock' auto / minmax(0, 1fr) 316px; }
   .play > * > :global(*) { pointer-events: auto; }
-  header { grid-area: head; display: flex; gap: 12px; align-items: stretch; }
-  .controls { display: grid; grid-template-columns: 48px 48px; gap: 8px; align-content: start; }
-  .got { display: none; }
-  .panel { flex: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; background: var(--deep); color: #fff; border-radius: 20px; padding: 12px 18px; min-height: 144px; box-shadow: 0 6px 0 #06262a, 0 14px 26px #0004; }
-  .text { flex: 1 1 280px; }
-  h2 { font-size: 21px; font-weight: 800; line-height: 1.2; margin-bottom: 3px; animation: title 0.45s cubic-bezier(0.3, 1.4, 0.5, 1) both; }
+  nav { grid-area: nav; z-index: 4; display: flex; justify-content: space-between; }
+  aside { grid-area: side; display: flex; min-height: 0; padding-bottom: 8px; }
+  aside > :global(*) { flex: 1; max-height: 100%; align-self: flex-start; }
+  .hole { grid-area: hole; position: relative; pointer-events: none; }
+  .hole > :global(*) { pointer-events: none !important; }
+  .toast { position: absolute; inset: auto 0 12px; display: grid; justify-items: center; gap: 6px; }
+  .toast span { display: flex; align-items: center; gap: 8px; background: var(--paper); padding: 6px 16px 6px 8px; border-radius: 24px; font-weight: 600; box-shadow: 0 6px 18px #0006; animation: pop 0.5s cubic-bezier(0.3, 1.7, 0.5, 1) both; }
+  @keyframes pop { from { transform: scale(0.3); opacity: 0; } }
+
+  footer { grid-area: dock; display: flex; gap: 14px 24px; align-items: center; margin-inline: -16px; padding: 14px 20px calc(16px + var(--safe-b)); min-height: 124px; background: var(--deep); color: #fff; box-shadow: inset 0 3px 0 #1d5a61, 0 -10px 24px #0004; pointer-events: auto; }
+  .say { flex: 1 1 420px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; }
+  .text { flex: 1 1 300px; }
+  h2 { display: flex; align-items: center; gap: 9px; font-size: 20px; font-weight: 800; line-height: 1.2; margin-bottom: 4px; animation: title 0.45s cubic-bezier(0.3, 1.4, 0.5, 1) both; }
   @keyframes title { from { transform: translateX(28px); opacity: 0; } }
-  small { display: inline-grid; place-items: center; min-width: 30px; height: 30px; border-radius: 15px; background: var(--on); color: var(--ink); font-size: 16px; margin-right: 9px; }
+  h2 b { font-weight: inherit; }
+  small { flex: none; display: inline-grid; place-items: center; min-width: 30px; height: 30px; border-radius: 15px; background: var(--on); color: var(--ink); font-size: 16px; }
+  em { flex: none; font: 600 14px Lexend, sans-serif; background: #ffffff24; border-radius: 14px; padding: 5px 12px; margin-left: 4px; }
   p { font-size: 18px; line-height: 1.38; }
   .actions { display: flex; flex-wrap: wrap; gap: 10px; }
   .actions button { min-height: 54px; font-size: 18px; box-shadow: 0 4px 0 #06262a; }
+  .actions .tool { display: flex; gap: 8px; align-items: center; font-size: 16px; background: #1d5a61; color: #fff; }
   /* il pulsante si riempie: quando è pieno si preme da solo */
   .actions .wait { background: linear-gradient(var(--on) 0 0) 0 0 / 100% 100% no-repeat #fff3b8; animation: fill var(--wait) linear; }
   @keyframes fill { from { background-size: 0% 100%; } }
@@ -148,74 +173,96 @@
   .streak u.y { background: var(--on); border-color: var(--on); }
   label { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 16px; white-space: nowrap; }
   input { font: 600 17px Lexend, sans-serif; flex: 0 1 9em; width: 0; padding: 6px 10px; border: 0; border-radius: 10px; text-transform: uppercase; color: var(--ink); background: #fff; }
-  .hole { grid-area: hole; position: relative; pointer-events: none; }
-  .hole > :global(*) { pointer-events: none !important; }
-  .toast { position: absolute; inset: auto 0 12px; display: grid; justify-items: center; gap: 6px; }
-  .toast span { display: flex; align-items: center; gap: 8px; background: var(--paper); padding: 6px 16px 6px 8px; border-radius: 24px; font-weight: 600; box-shadow: 0 6px 18px #0006; animation: pop 0.5s cubic-bezier(0.3, 1.7, 0.5, 1) both; }
-  @keyframes pop { from { transform: scale(0.3); opacity: 0; } }
-  footer { grid-area: foot; display: flex; gap: 14px; justify-content: center; align-items: center; }
-  .tools { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; justify-content: center; max-width: 236px; }
-  .tools button { display: flex; gap: 8px; align-items: center; }
-  .gone { visibility: hidden; }
-  .tools span { background: #24122e; color: #fff; border-radius: 20px; padding: 6px 14px; font-size: 15px; }
-  .tray { flex: 0 1 calc(var(--n) * 160px); display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: 10px; justify-content: center; }
-  .tray button { touch-action: none; cursor: grab; padding: 6px 6px 10px; font-weight: 400; font-size: 15px; line-height: 1.2; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+  .tray { flex: 0 1 calc(var(--n) * 150px); display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: 10px; }
+  .tray button { touch-action: none; cursor: grab; padding: 6px 6px 10px; font-weight: 400; font-size: 15px; line-height: 1.2; display: flex; flex-direction: column; align-items: center; gap: 2px; box-shadow: 0 4px 0 #06262a; }
   .tray.cards button { cursor: pointer; padding: 10px 8px; transition: background 0.2s; }
   .cards .lit { background: #fff3b8; }
   .cards .dark { background: #b9c4c2; }
   .tray img { width: 92px; max-width: 100%; height: auto; pointer-events: none; }
-  aside { grid-area: side; display: flex; min-height: 0; }
-  aside > :global(*) { flex: 1; max-height: 100%; align-self: flex-start; }
 
-  /* telefono e tablet in verticale: tutto in colonna, quaderno in basso */
-  @media (max-width: 899px) and (orientation: portrait), (max-width: 699px) {
-    .play { grid-template: 'head' auto 'hole' minmax(200px, 1.25fr) 'foot' auto 'side' minmax(150px, 1fr) / minmax(0, 1fr); gap: 8px; padding-inline: 8px; }
-    header { flex-direction: column; gap: 8px; }
-    .controls { display: flex; align-items: center; }
-    .got { display: flex; margin-left: auto; background: var(--paper); border-radius: 18px; padding: 5px 9px; }
-    .panel { min-height: 104px; padding: 10px 14px; border-radius: 16px; gap: 8px 12px; }
-    h2 { font-size: 18px; }
-    p { font-size: 16px; }
-    .text { flex-basis: 200px; }
-    .actions { flex: 1 1 100%; }
-    .actions button { min-height: 48px; font-size: 16px; padding: 8px 14px; }
-    footer { flex-direction: column; align-items: stretch; gap: 8px; }
-    .tools { max-width: none; }
-    .tray { flex: none; gap: 6px; }
-    .tray button { font-size: 13px; padding: 4px 4px 8px; }
-    .tray img { width: 66px; }
-    .tools button { min-height: 44px; font-size: 15px; padding: 8px 14px; }
-    aside > :global(*) { align-self: stretch; }
-  }
   @media (min-width: 700px) and (max-width: 1080px) and (orientation: landscape) {
-    .play { grid-template-columns: minmax(0, 1fr) 270px; padding-inline: 12px; gap: 8px 12px; }
+    .play { grid-template-columns: minmax(0, 1fr) 280px; }
+    .tray { flex-basis: calc(var(--n) * 116px); }
   }
-  /* telefono in orizzontale: pezzi a sinistra, banco a tutta altezza */
+
+  /* telefono e tablet in verticale: quaderno in alto, banco in mezzo, tutto quello che si legge e si tocca in basso */
+  @media (max-width: 899px) and (orientation: portrait), (max-width: 699px) and (min-height: 521px) {
+    .play { grid-template: 'side' auto 'hole' minmax(0, 1fr) 'dock' auto / minmax(0, 1fr); gap: 6px; padding: 0 8px; }
+    aside { margin-inline: -8px; padding: 0; z-index: 3; }
+    aside > :global(*) { align-self: stretch; }
+    nav { grid-area: side; align-self: start; margin-inline: -8px; padding: calc(6px + var(--safe-t)) 6px 0; }
+    nav > :global(.ic), nav :global(.menu > .ic) { width: 46px; min-height: 44px; background: none; box-shadow: none; }
+    footer { flex-direction: column; align-items: stretch; gap: 10px; margin-inline: -8px; padding: 10px 12px calc(12px + var(--safe-b)); min-height: 0; border-radius: 20px 20px 0 0; }
+    .say { display: contents; }
+    .text { flex: none; min-height: 68px; }
+    .tray { flex: none; order: 1; gap: 6px; }
+    .actions { order: 2; gap: 8px; }
+    h2 { font-size: 16px; margin-bottom: 3px; }
+    h2 b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    small { min-width: 24px; height: 24px; font-size: 14px; }
+    em { font-size: 13px; padding: 3px 10px; margin-left: auto; }
+    p { font-size: 16px; line-height: 1.35; }
+    .actions button { flex: 1 1 auto; min-height: 48px; font-size: 16px; padding: 6px 12px; }
+    .actions .main { flex-grow: 3; }
+    .actions .tool { flex-direction: column; justify-content: center; gap: 1px; font-size: 12px; padding: 4px 8px; }
+    .actions .tool :global(svg) { width: 20px; height: 20px; }
+    .tray button { font-size: 13px; padding: 3px 3px 7px; }
+    .tray.cards button { padding: 7px 4px; }
+    .tray img { width: 66px; }
+  }
+  /* telefoni bassi, o con le barre del browser aperte: prima di tutto il banco */
+  @media (max-width: 599px) and (min-height: 521px) and (max-height: 699px) {
+    footer { gap: 8px; padding: 8px 10px calc(10px + var(--safe-b)); }
+    /* numero del livello e conto dei pezzi stanno dentro le righe del testo */
+    .text { min-height: 42px; }
+    p { font-size: 15.5px; line-height: 1.32; }
+    h2 { display: contents; }
+    h2 b { display: none; }
+    small { float: left; min-width: 20px; height: 20px; font-size: 13px; margin: 0 7px 0 0; }
+    em { float: right; padding: 0 9px; line-height: 20px; margin: 0 0 0 8px; }
+    .streak, label { clear: both; margin-top: 4px; }
+  }
+  @media (max-width: 599px) and (min-height: 521px) and (max-height: 639px) {
+    .mean { display: none; }
+    .tray button { padding: 4px; min-height: 46px; justify-content: center; }
+    .tray.cards button { padding: 4px; }
+    .actions button { min-height: 44px; }
+  }
+  /* tablet in verticale: c'è posto per scritte più grandi */
+  @media (min-width: 600px) and (max-width: 899px) and (orientation: portrait) {
+    footer { padding-inline: 20px; }
+    h2 { font-size: 20px; }
+    p { font-size: 18px; }
+    .tray button { font-size: 15px; }
+    .tray img { width: 92px; }
+  }
+
+  /* telefono in orizzontale: pezzi a sinistra, banco in mezzo, quaderno a destra, testo in basso */
   @media (max-height: 520px) and (orientation: landscape) {
-    .play { grid-template: 'head head side' auto 'foot hole side' minmax(0, 1fr) / auto minmax(0, 1fr) 232px; gap: 8px 10px; padding: calc(8px + var(--safe-t)) max(10px, env(safe-area-inset-right, 0px)) calc(10px + var(--safe-b)) max(10px, env(safe-area-inset-left, 0px)); }
-    header { flex-direction: row; gap: 8px; align-items: center; }
-    .controls { display: flex; gap: 6px; }
-    .got { display: none; }
-    .panel { min-height: 56px; padding: 5px 8px 5px 14px; border-radius: 16px; gap: 4px 10px; }
-    .text { flex: 1 1 190px; }
-    .tables { display: none; }
+    .play { grid-template: 'nav hole side' auto 'left hole side' minmax(0, 1fr) 'dock dock side' auto / auto minmax(0, 1fr) 236px; gap: 6px 10px; padding: calc(8px + var(--safe-t)) max(10px, env(safe-area-inset-right, 0px)) 0 max(10px, env(safe-area-inset-left, 0px)); }
+    nav { justify-content: flex-start; gap: 8px; }
+    aside { padding-bottom: calc(10px + var(--safe-b)); }
+    .left { grid-area: left; display: grid; align-content: center; gap: 6px; }
+    footer { min-height: 58px; margin: 0; padding: 6px 8px 8px 14px; border-radius: 16px 16px 0 0; padding-bottom: calc(8px + var(--safe-b)); }
+    .say { flex: 1; flex-wrap: nowrap; gap: 6px 10px; }
+    .text { flex: 1 1 0; }
     h2 { display: none; }
-    p { font-size: 14px; line-height: 1.25; }
+    p { font-size: 14.5px; line-height: 1.25; }
     .streak { margin-top: 2px; font-size: 12px; }
     .streak u { width: 13px; height: 13px; }
     label { margin-top: 3px; font-size: 14px; }
-    input { padding: 2px 8px; font-size: 15px; }
-    .actions { flex: 0 1 auto; gap: 6px; }
-    .actions button { min-height: 44px; font-size: 14px; padding: 6px 12px; }
-    footer { flex-direction: column; justify-content: center; gap: 8px; }
-    .tools { max-width: 150px; gap: 6px; }
-    .tools button { min-height: 42px; font-size: 13.5px; padding: 6px 10px; }
-    .tools span { padding: 3px 10px; font-size: 13px; }
-    .tray { flex: none; width: 150px; grid-template-columns: 1fr 1fr; gap: 6px; }
+    input { padding: 2px 8px; font-size: 16px; }
+    .actions { flex: 0 0 auto; flex-wrap: nowrap; gap: 6px; }
+    .actions button { min-height: 44px; font-size: 14.5px; padding: 6px 12px; }
+    .actions .tool { flex-direction: column; justify-content: center; gap: 0; font-size: 11px; padding: 3px 8px; }
+    .actions .tool :global(svg) { width: 18px; height: 18px; }
+    .tray { width: 142px; grid-template-columns: 1fr 1fr; gap: 6px; }
     .tray button { padding: 4px; min-height: 50px; justify-content: center; }
     .tray img { width: 62px; }
-    .tray button span:not(:global(.mini)) { display: none; }
-    .tray button :global(.mini) { display: none; }
+    .mean { display: none; }
+    .tray button { font-size: 12px; }
+    .tray.cards { width: 168px; }
+    .tray.cards button { padding: 6px 4px; min-height: 56px; }
   }
   @media (prefers-reduced-motion: reduce) { .toast span, h2 { animation: none; } }
 </style>

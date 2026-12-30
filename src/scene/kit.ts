@@ -246,12 +246,12 @@ export const holesTexture = (base: string, hole: string, lip: string, n = 1) =>
       g.fillRect(i * 64 + 21, 20, 22, 23);
     }
   });
-export const glowTexture = () =>
+export const glowTexture = (core = '255,226,130', rim = '255,205,80') =>
   canvasTexture(256, 256, (g) => {
     const r = g.createRadialGradient(128, 128, 0, 128, 128, 128);
-    r.addColorStop(0, 'rgba(255,226,130,.95)');
-    r.addColorStop(0.35, 'rgba(255,205,80,.42)');
-    r.addColorStop(1, 'rgba(255,190,40,0)');
+    r.addColorStop(0, `rgba(${core},.95)`);
+    r.addColorStop(0.35, `rgba(${rim},.42)`);
+    r.addColorStop(1, `rgba(${rim},0)`);
     g.fillStyle = r;
     g.fillRect(0, 0, 256, 256);
   });

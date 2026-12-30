@@ -1,12 +1,14 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
   import { Sound } from './audio/audio';
-  import type { Gate } from './game/circuit';
+  import type { Piece } from './game/circuit';
   import { Game, levelIndex } from './game/game.svelte';
   import type { View } from './game/view';
   import { Stage, type Rect } from './scene/stage';
+  import { comeBack } from './pwa.svelte';
   import Icon from './ui/Icon.svelte';
   import LevelMap from './ui/LevelMap.svelte';
+  import Menu from './ui/Menu.svelte';
   import Play from './ui/Play.svelte';
   import Start from './ui/Start.svelte';
 
@@ -18,10 +20,10 @@
 
   let canvas: HTMLCanvasElement;
   let stage = $state.raw<Stage | null>(null);
-  let thumbs = $state.raw<Record<Gate, string> | null>(null);
+  let thumbs = $state.raw<Record<Piece, string> | null>(null);
   let broken = $state(false);
   /** il pezzo appena imparato, che vola nel quaderno */
-  let earned = $state.raw<{ gate: Gate; x: number; y: number } | null>(null);
+  let earned = $state.raw<{ gate: Piece; x: number; y: number } | null>(null);
 
   onMount(() => {
     try {
@@ -39,6 +41,7 @@
         place: (g, at) => game.place(g, at),
         drag: (w) => sound.play(w),
         touch: (from) => game.touch(from),
+        tapPart: (id) => game.tapPart(id),
         hole: () => {
           const r = document.querySelector('.hole')?.getBoundingClientRect();
           return r ? { x: r.x, y: r.y, w: r.width, h: r.height } : null;
@@ -134,14 +137,13 @@
 </script>
 
 <svelte:window onkeydown={keys} onpointerdown={() => sound.unlock()} />
-<svelte:document onvisibilitychange={() => { sound.pause(document.hidden); if (document.hidden) game.stay(); }} />
+<svelte:document onvisibilitychange={() => { sound.pause(document.hidden); if (document.hidden) game.stay(); else comeBack(game.screen === 'play'); }} />
 
 <canvas bind:this={canvas} aria-label="Banco di lavoro. Tasti A e B per muovere le leve."></canvas>
 
 {#snippet controls()}
   {#if game.screen === 'play'}<button class="ic" onclick={() => { earned = null; game.leave(); }} aria-label="Torna ai livelli"><Icon name="map" /></button>{/if}
-  <button class="ic" onclick={() => toggle('music')} aria-pressed={game.save.music} aria-label="Musica"><Icon name="music" off={!game.save.music} /></button>
-  <button class="ic" onclick={() => toggle('sound')} aria-pressed={game.save.sound} aria-label="Suoni"><Icon name="sound" off={!game.save.sound} /></button>
+  <Menu save={game.save} {toggle} />
 {/snippet}
 
 {#if broken}
@@ -159,8 +161,6 @@
 
 <style>
   canvas { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; outline: none; }
-  @media (max-height: 520px) and (orientation: landscape) { .ic { width: 44px; min-height: 44px; } }
-  .ic { width: 48px; padding: 0; display: grid; place-items: center; }
   .earned { position: fixed; left: 0; top: 0; width: 220px; opacity: 0; pointer-events: none; z-index: 5; filter: drop-shadow(0 12px 14px #0006); }
   .broken { position: fixed; inset: 0; display: grid; place-items: center; background: var(--paper); padding: 24px; text-align: center; }
 </style>

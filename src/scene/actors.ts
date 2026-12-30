@@ -1,8 +1,9 @@
 // Gli elementi del banco: leve, pezzi, morsetti, fili, ponti.
 import * as THREE from 'three';
-import type { Bit, Gate } from '../game/circuit';
+import type { Bit } from '../game/circuit';
 import type { View } from '../game/view';
-import { C, GATE_COLOR, Label, Tweens, ball, box, disc, ease, gateBody, mat, mesh, metal, rod, signal } from './kit';
+import { ROAD_Y, battery, legs, pieceBody, type Body } from './components';
+import { C, Label, Tweens, ball, box, disc, ease, mat, mesh, metal, rod, signal } from './kit';
 import type { Layout, XY } from './layout';
 
 const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
@@ -46,9 +47,11 @@ export class Lever {
   }
 }
 
-let slot: THREE.CanvasTexture | undefined;
-function slotTexture() {
-  if (slot) return slot;
+/** Il tratteggio dei posti da riempire, con o senza punto di domanda. */
+const slots = new Map<string, THREE.CanvasTexture>();
+function slotTexture(mark: string) {
+  const known = slots.get(mark);
+  if (known) return known;
   const c = document.createElement('canvas');
   c.width = 400;
   c.height = 300;
@@ -65,15 +68,23 @@ function slotTexture() {
   g.fillStyle = C.on;
   g.textAlign = 'center';
   g.textBaseline = 'middle';
-  g.fillText('?', 200, 162);
+  g.fillText(mark, 200, 162);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
-  return (slot = t);
+  slots.set(mark, t);
+  return t;
 }
+function slotPlane(mark: string) {
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(2.05, 1.54), new THREE.MeshBasicMaterial({ map: slotTexture(mark), transparent: true, toneMapped: false }));
+  m.position.z = 0.09;
+  return m;
+}
+const LED_COLORS = ['#ff5a4d', '#4fd672', '#4aa8ff'];
 
 export class PartActor {
   group = new THREE.Group();
   private body: THREE.Object3D | null = null;
+  private live: Body | null = null;
   private stubs: { mesh: THREE.Mesh; n: number }[] = [];
   private halo: THREE.Mesh;
   private kind = '';
@@ -87,20 +98,23 @@ export class PartActor {
   }
   set(p: View['parts'][number], l: Layout, instant: boolean) {
     const s = l.scaleOf(p.id);
-    const kind = p.type ?? (p.box ? 'box' : 'slot');
+    const kind = (p.type ?? (p.box ? 'box' : 'slot')) + (p.rev || '');
     if (kind !== this.kind) {
       const first = !this.kind;
       const old = this.body;
       this.kind = kind;
-      this.body = p.type ? gateBody(p.type) : p.box ? crate() : new THREE.Mesh(new THREE.PlaneGeometry(2.05, 1.54), new THREE.MeshBasicMaterial({ map: slotTexture(), transparent: true, toneMapped: false }));
-      if (kind === 'slot') this.body.position.z = 0.09;
+      // i LED del citofono hanno il colore della loro leva
+      const colors = l.view.levers.length > 1 ? LEVER_COLORS : LED_COLORS, n = Number(p.id.slice(1)) - 1;
+      this.live = p.type ? pieceBody(p.type, this.tw, colors[n % colors.length]) : null;
+      this.body = this.live?.group ?? (p.box ? crate() : slotPlane('?'));
+      if (p.type === 'FILO') this.body.add(slotPlane(''));
       const b = this.body;
       this.group.add(b);
       for (const x of this.stubs) this.group.remove(x.mesh);
-      const one = l.inputs(p) === 1;
-      const back = kind === 'OR' ? -0.62 : -0.76;
-      this.stubs = (one ? [[0, 0]] : [[0, 0.4], [1, -0.4]]).map(([n, y]) => ({ n, mesh: rod(V(-1.16, y, WIRE_Z), V(back, y, WIRE_Z), 0.075, signal(0)) }));
-      this.stubs.push({ n: 2, mesh: rod(V(0.7, 0, WIRE_Z), V(1.16, 0, WIRE_Z), 0.075, signal(0)) });
+      this.stubs = legs(p.type, l.inputs(p) === 2, l.bridge(p)).map(({ n, y, x }) => {
+        const side = n === 2 ? 1 : -1;
+        return { n, mesh: rod(V(side * 1.16, y, WIRE_Z), V(side * x, y, WIRE_Z), 0.075, signal(0)) };
+      });
       for (const x of this.stubs) this.group.add(x.mesh);
       if (old) {
         if (p.box && p.type) this.tw.run(0.35, (k) => old.scale.setScalar(1 + k * 0.5 - Math.max(0, k - 0.4) * 2.4), { end: () => this.group.remove(old) });
@@ -114,6 +128,7 @@ export class PartActor {
         }, { key: b, ease: ease.bounce });
       }
     }
+    this.live?.set(p, instant);
     for (const x of this.stubs) x.mesh.material = signal(x.n === 2 ? p.out : p.inputs[x.n]);
     this.halo.visible = p.active || p.selected;
     this.halo.material = p.active ? mat('#ffffff', { glow: 0.6 }) : mat(C.on, { glow: 0.5 });
@@ -210,6 +225,8 @@ export class WireActor implements Flow {
   length = 1;
   value: Bit | null = 0;
   travelling = false;
+  /** la corrente torna indietro */
+  back = false;
   private base: THREE.Mesh;
   private over: THREE.Mesh | null = null;
   private key = '';
@@ -253,7 +270,7 @@ export class WireActor implements Flow {
     } else if (!this.travelling || v === null) this.base.material = selected ? mat('#ffffff', { glow: 0.35 }) : signal(v);
   }
   at(t: number, out: THREE.Vector3) {
-    this.curve.getPointAt(t, out);
+    this.curve.getPointAt(this.back ? 1 - t : t, out);
     out.z += this.radius * 0.9;
   }
   distance(p: XY) {
@@ -376,7 +393,9 @@ export class Bridges {
   private bridges: Drawbridge[] = [];
   private spots: XY[] = [];
   private inverted: boolean;
-  constructor(private gate: Gate | 'FILO', l: Layout, tw: Tweens, levers: Bit[]) {
+  /** al posto del secondo ponte: il diodo da girare o il transistor */
+  private piece: Body | null = null;
+  constructor(private gate: NonNullable<View['gate']>, l: Layout, tw: Tweens, levers: Bit[]) {
     this.inverted = gate === 'NOT' || gate === 'NAND';
     const y = l.lamp('L')[1], z = 0.42, x0 = l.left + 0.95, x1 = l.right, w = x1 - x0, g = gate === 'AND' ? Math.min(0.74, w * 0.13) : 0.74;
     const road = (...p: XY[]) => {
@@ -390,7 +409,28 @@ export class Bridges {
       this.spots.push([x, by]);
       this.group.add(b.group);
     };
-    if (gate === 'AND') {
+    if (gate === 'DIODO' || gate === 'NPN') {
+      const a = x0 + w * 0.26, b = x0 + w * 0.75, k = Math.min(1.55, w * 0.27), h = 0.7 * k, side = Math.min(0.74, w * 0.13);
+      road([x0, y], [a - side, y]);
+      road([a + side, y], [b - h, y]);
+      road([b + h, y], [x1, y]);
+      const d = new Drawbridge(0, a, y, side, false, tw, this.closed(levers[0]));
+      this.bridges.push(d);
+      this.group.add(d.group);
+      this.spots.push([a, y]);
+      this.piece = pieceBody(gate, tw);
+      this.piece.group.scale.setScalar(k);
+      if (gate === 'DIODO') {
+        this.piece.group.position.set(b, y, 0);
+        this.spots.push([b, y]);
+      } else {
+        // la leva B non arriva al ponte: ci arriva la sua corrente
+        const c = y - ROAD_Y * k, by = c - ROAD_Y * k, [lx, ly] = l.lever(1);
+        this.piece.group.position.set(b, c, 0);
+        road([lx + 0.6, ly], [b - h - 0.5, ly], [b - h - 0.5, by], [b - h, by]);
+      }
+      this.group.add(this.piece.group);
+    } else if (gate === 'AND') {
       const a = x0 + w * 0.28, b = x0 + w * 0.76;
       road([x0, y], [a - g, y]);
       road([a + g, y], [b - g, y]);
@@ -413,23 +453,23 @@ export class Bridges {
       road([m + g, y], [x1, y]);
       bridge(0, m, y);
     }
-    const bat = new THREE.Group();
+    const bat = battery();
     bat.position.set(l.left + 0.52, y, 0.45);
-    const body = mesh(new THREE.CylinderGeometry(0.42, 0.42, 1.15, 28), mat(C.ink, { rough: 0.35 }), 0, -0.18, 0);
-    const top = mesh(new THREE.CylinderGeometry(0.425, 0.425, 0.42, 28), mat(C.on, { rough: 0.35 }), 0, 0.6, 0);
-    const tip = mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.16, 20), metal('brass'), 0, 0.88, 0);
-    const t = new Label(0.78, 0.36, 78).text('pila', '#ffffff');
-    t.position.set(0, -0.2, 0.44);
-    const plus = new Label(0.4, 0.4, 120).text('+');
-    plus.position.set(0, 0.6, 0.44);
-    bat.add(body, top, tip, t, plus);
     this.group.add(bat);
   }
   private closed(lever: Bit) {
     return this.inverted ? !lever : !!lever;
   }
-  set(levers: Bit[], hidden: boolean, instant: boolean) {
-    const a = this.closed(levers[0]), b = levers.length > 1 && this.closed(levers[1]);
+  set(v: View, instant: boolean) {
+    const levers = v.levers.map((l) => l.on), p = v.parts[0];
+    if (this.piece) {
+      const a = !!levers[0], b = this.gate === 'DIODO' ? !p.turned : !!levers[1];
+      const lit = [true, a, a && b && !v.hidden, b];
+      this.roads.forEach((r, i) => r.set(lit[i]));
+      this.bridges[0].set(a, true, instant);
+      return this.piece.set({ turned: p.turned, closed: b ? 1 : 0, inputs: [a ? 1 : 0, b ? 1 : 0], out: a && b ? 1 : 0, lit: a && b }, instant);
+    }
+    const hidden = v.hidden, a = this.closed(levers[0]), b = levers.length > 1 && this.closed(levers[1]);
     const lit = this.gate === 'AND' ? [true, a, a && b] : this.gate === 'OR' || this.gate === 'NAND' ? [true, true, true, a, b, a || b] : [true, a];
     if (hidden) lit[lit.length - 1] = false;
     this.roads.forEach((r, i) => r.set(lit[i]));
@@ -473,5 +513,3 @@ export class Plate {
     }, { key: this, ease: (t) => t });
   }
 }
-
-export const gateColor = (g: Gate) => GATE_COLOR[g];

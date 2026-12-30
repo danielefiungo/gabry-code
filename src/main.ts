@@ -4,6 +4,7 @@ import '@fontsource/lexend/latin-800.css';
 import './app.css';
 import { mount } from 'svelte';
 import App from './App.svelte';
+import { startPwa } from './pwa.svelte';
 
 // Le scritte della scena 3D sono disegnate su canvas: servono i caratteri già pronti.
 await Promise.race([
@@ -11,3 +12,4 @@ await Promise.race([
   new Promise((r) => setTimeout(r, 2500)),
 ]);
 mount(App, { target: document.getElementById('app')! });
+startPwa();
