@@ -5,6 +5,7 @@ import type { View } from '../game/view';
 import { ROAD_Y, battery, legs, pieceBody, type Body } from './components';
 import { C, Label, Tweens, ball, box, disc, dispose, ease, mat, mesh, metal, rod, signal } from './kit';
 import type { Layout, XY } from './layout';
+import type { Track } from './route';
 
 const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 export const WIRE_Z = 0.36;
@@ -13,6 +14,8 @@ export const LEVER_COLORS = [C.leverA, C.leverB];
 /** Un percorso lungo cui scorrono le perle di corrente. */
 export interface Flow {
   length: number;
+  /** le luci viaggiano a distanza fissa: dove due fili fanno la stessa strada si sovrappongono */
+  even?: boolean;
   at(t: number, out: THREE.Vector3): void;
 }
 
@@ -258,10 +261,62 @@ export class Bead {
   }
 }
 
+/** Altezza di un filo appoggiato sulla breadboard. */
+const FLAT_Z = 0.17;
+/** La strada di un filo appoggiato: spigoli smussati, attacchi che salgono ai morsetti, un ponticello dove ne scavalca un altro. */
+class Strip extends THREE.Curve<THREE.Vector3> {
+  private p: THREE.Vector3[] = [];
+  private d: number[] = [0];
+  constructor(track: Track, za: number, zb: number) {
+    super();
+    const { pts, hops } = track, flat: XY[] = [pts[0]];
+    const to = (x: number, y: number) => {
+      const [u, v] = flat[flat.length - 1], n = Math.ceil(Math.hypot(x - u, y - v) / 0.05);
+      for (let i = 1; i <= n; i++) flat.push([u + ((x - u) * i) / n, v + ((y - v) * i) / n]);
+    };
+    for (let i = 1; i < pts.length - 1; i++) {
+      const [a, b, c] = [pts[i - 1], pts[i], pts[i + 1]], la = Math.hypot(b[0] - a[0], b[1] - a[1]), lc = Math.hypot(c[0] - b[0], c[1] - b[1]);
+      const r = Math.min(0.17, la / 2, lc / 2), u = [(a[0] - b[0]) / la, (a[1] - b[1]) / la], w = [(c[0] - b[0]) / lc, (c[1] - b[1]) / lc];
+      to(b[0] + u[0] * r, b[1] + u[1] * r);
+      for (let k = 1; k <= 6; k++) {
+        const q = (k / 6) * (Math.PI / 2), s = r * (1 - Math.sin(q)), t = r * (1 - Math.cos(q));
+        flat.push([b[0] + u[0] * s + w[0] * t, b[1] + u[1] * s + w[1] * t]);
+      }
+    }
+    to(...pts[pts.length - 1]);
+    for (let i = 1; i < flat.length; i++) this.d.push(this.d[i - 1] + Math.hypot(flat[i][0] - flat[i - 1][0], flat[i][1] - flat[i - 1][1]));
+    const L = this.d[flat.length - 1], ramp = Math.min(0.46, L * 0.4), down = (d: number) => 1 - ease.inOut(Math.max(0, Math.min(1, (d - 0.1) / (ramp - 0.1))));
+    this.p = flat.map(([x, y], i) => {
+      let z = FLAT_Z + Math.max((za - FLAT_Z) * down(this.d[i]), (zb - FLAT_Z) * down(L - this.d[i]));
+      for (const h of hops) {
+        const e = Math.hypot(x - h[0], y - h[1]) / 0.34;
+        if (e < 1) z = Math.max(z, FLAT_Z + 0.34 * Math.cos((e * Math.PI) / 2) ** 1.4);
+      }
+      return V(x, y, z);
+    });
+    for (let i = 1; i < flat.length; i++) this.d[i] = this.d[i - 1] + this.p[i].distanceTo(this.p[i - 1]);
+  }
+  getPoint(t: number, out = new THREE.Vector3()) {
+    const d = t * this.d[this.d.length - 1];
+    let lo = 1, hi = this.d.length - 1;
+    while (lo < hi) {
+      const m = (lo + hi) >> 1;
+      if (this.d[m] < d) lo = m + 1;
+      else hi = m;
+    }
+    return out.lerpVectors(this.p[lo - 1], this.p[lo], (d - this.d[lo - 1]) / (this.d[lo] - this.d[lo - 1] || 1));
+  }
+  getPointAt(t: number, out?: THREE.Vector3) { return this.getPoint(t, out); }
+  getLength() { return this.d[this.d.length - 1]; }
+}
+
 export class WireActor implements Flow {
   group = new THREE.Group();
-  curve = new THREE.CubicBezierCurve3();
+  curve: THREE.Curve<THREE.Vector3> = new THREE.CubicBezierCurve3();
   length = 1;
+  even = false;
+  /** distanza della guaina dall'arrivo */
+  private sleeveAt = 0.68;
   value: Bit | null = 0;
   travelling = false;
   /** la corrente torna indietro */
@@ -285,9 +340,37 @@ export class WireActor implements Flow {
     const h = b[0] - a[0] >= 0.8 && Math.abs(dy) > dx * 1.8 ? 0.3 : Math.max(0.75, dx * 0.5);
     const lift = Math.min(1.35, 0.35 + far * 0.16) + (dy > 1.5 ? 0.45 : 0); // all'incrocio chi sale passa sopra
     this.curve = new THREE.CubicBezierCurve3(V(a[0], a[1], za), V(a[0] + h + side, a[1], za + lift), V(b[0] - h + side, b[1], zb + lift), V(b[0], b[1], zb));
+    this.even = false;
+    this.sleeveAt = 0.68;
+    this.lay();
+  }
+  /** Il filo appoggiato sulla breadboard, lungo la strada trovata da `route`. */
+  track(t: Track, za = WIRE_Z, zb = WIRE_Z) {
+    const k = [...t.pts, 0, ...t.hops, za, zb].flat().map((n) => n.toFixed(2)).join();
+    if (k === this.key) return;
+    this.key = k;
+    this.curve = new Strip(t, za, zb);
+    this.even = true;
+    // la guaina sta sull'ultimo tratto dritto abbastanza lungo, non su uno spigolo
+    let d = 0;
+    this.sleeveAt = 0.4;
+    for (let i = t.pts.length - 1; i > 0; i--) {
+      const s = Math.abs(t.pts[i][0] - t.pts[i - 1][0]) + Math.abs(t.pts[i][1] - t.pts[i - 1][1]), clear = d ? 0.17 : 0.4;
+      if (s > clear + 0.55) {
+        this.sleeveAt = d + clear;
+        break;
+      }
+      d += s;
+    }
+    this.lay();
+  }
+  private tube(r: number) {
+    return new THREE.TubeGeometry(this.curve, this.even ? Math.max(24, Math.ceil(this.length / 0.06)) : 44, r, 10);
+  }
+  private lay() {
     this.length = this.curve.getLength();
     this.base.geometry.dispose();
-    this.base.geometry = new THREE.TubeGeometry(this.curve, 44, this.radius, 10);
+    this.base.geometry = this.tube(this.radius);
     this.wrap();
     if (this.over) {
       this.group.remove(this.over);
@@ -305,9 +388,9 @@ export class WireActor implements Flow {
   }
   private wrap() {
     if (!this.sleeve) return;
-    const at = (d: number) => this.curve.getPointAt(Math.max(0, 1 - d / this.length));
+    const at = (d: number) => this.curve.getPointAt(Math.max(0, 1 - d / this.length)), e = this.sleeveAt;
     this.sleeve.geometry.dispose();
-    this.sleeve.geometry = new THREE.TubeGeometry(new THREE.CatmullRomCurve3([1.04, 0.92, 0.8, 0.68].map(at)), 10, this.radius * 1.65, 12);
+    this.sleeve.geometry = new THREE.TubeGeometry(new THREE.CatmullRomCurve3([e + 0.36, e + 0.24, e + 0.12, e].map(at)), 10, this.radius * 1.65, 12);
   }
   set(v: Bit | null, travel: boolean, selected: boolean) {
     const arriving = travel && this.value === null && v !== null;
@@ -315,7 +398,7 @@ export class WireActor implements Flow {
     if (arriving && !this.tw.calm) {
       this.travelling = true;
       this.base.material = signal(null);
-      const o = (this.over = mesh(new THREE.TubeGeometry(this.curve, 44, this.radius * 1.18, 10), signal(v)));
+      const o = (this.over = mesh(this.tube(this.radius * 1.18), signal(v)));
       this.group.add(o);
       const n = o.geometry.index!.count;
       this.tw.run(0.75, (k) => o.geometry.setDrawRange(0, Math.floor((n * k) / 60) * 60), {
@@ -335,7 +418,7 @@ export class WireActor implements Flow {
   }
   distance(p: XY) {
     let d = Infinity;
-    for (const q of this.curve.getPoints(24)) d = Math.min(d, Math.hypot(q.x - p[0], q.y - p[1]));
+    for (const q of this.curve.getPoints(this.even ? Math.ceil(this.length / 0.15) : 24)) d = Math.min(d, Math.hypot(q.x - p[0], q.y - p[1]));
     return d;
   }
 }

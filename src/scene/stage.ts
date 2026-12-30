@@ -3,6 +3,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { ALL_COMPS, ALL_GATES, isElectric, isGate, isOutput, partOf, wireId, type Bit, type Piece } from '../game/circuit';
 import type { Turn } from '../game/game.svelte';
 import { TWIN_LAMP, type View } from '../game/view';
+import { route, type Track } from './route';
 import { Bead, Bridges, Lever, PartActor, Pin, Plate, WIRE_Z, WireActor, crate, ping, type Flow } from './actors';
 import { battery, legs, still } from './components';
 import { C, GATE_COLOR, Label, PITCH, Tweens, box, disc, dispose, ease, gateShape, holesTexture, planksTexture, mat, mesh, reflect, rod, signal } from './kit';
@@ -671,19 +672,43 @@ export class Stage {
         if (a.group.visible && v.scene === 'bench') this.tw.run(0.3, (k) => a.group.position.set(0, -1.4 * k * k, -1.1 * k), { ease: ease.inOut, end: () => dispose(a.group) });
         else dispose(a.group);
       }
-    const many = v.levers.length === 2 && v.parts.length > 1;
+    const many = v.levers.length === 2 && v.parts.length > 1, tracks = this.tracks(list);
+    const held = this.drag?.kind === 'part' && this.drag.moved ? this.drag.id : null;
     for (const w of list) {
       let a = this.wires.get(id(w));
       if (!a) {
         this.wires.set(id(w), (a = new WireActor(this.tw)));
         this.deck.add(a.group);
       }
-      a.shape(this.pinAt(w.from), this.pinAt(w.to), this.lift(w.from), this.lift(w.to));
+      // mentre si trascina un pezzo i suoi fili sono morbidi; quando si posa tornano appoggiati
+      const t = held && (partOf(w.from) === held || partOf(w.to) === held) ? null : tracks.get(id(w));
+      if (t) a.track(t);
+      else a.shape(this.pinAt(w.from), this.pinAt(w.to), this.lift(w.from), this.lift(w.to));
       a.mark(many ? ({ A: C.leverA, B: C.leverB }[w.from] ?? null) : null);
       a.back = w.back;
       a.set(w.value, w.travel, w.selected);
       a.group.visible = !(this.drag?.kind === 'wire' && this.drag.moved && this.drag.detached === id(w));
     }
+  }
+  private laid = { key: '', tracks: new Map<string, Track>() };
+  /** Le strade dei fili appoggiati: si rifanno solo quando cambia qualcosa sul banco. */
+  private tracks(list: View['wires']) {
+    const l = this.layout, v = this.view!;
+    const pins = l.pins().map((t) => ({ t, at: l.pin(t) }));
+    const key = [list.map(wireId).join(), l.W.toFixed(2), ...pins.map((p) => p.t + p.at.map((n) => n.toFixed(2)))].join('|');
+    if (key !== this.laid.key && list.length) {
+      const leads = list.map((w) => ({ id: wireId(w), net: w.from, a: l.pin(w.from), b: l.pin(w.to) }));
+      const out = (t: string) => t === 'P' || isOutput(t);
+      this.laid = {
+        key,
+        tracks: route(leads, {
+          boxes: v.parts.map((p) => ({ x: l.part(p)[0], y: l.part(p)[1], w: 1.02 * l.scaleOf(p.id), h: 0.72 * l.scaleOf(p.id) })),
+          pins: pins.map(({ t, at: [x, y] }) => ({ x, y, r: 0.4 * (t[0] === 'p' ? l.crowd : 1), dir: out(t) ? 1 : -1 })),
+          left: l.left - 0.2, right: l.right + 0.2, bottom: 0.45 - l.H / 2, top: l.H / 2 - 0.45, lane: 0.29, stub: 0.4 * l.crowd,
+        }),
+      };
+    }
+    return this.laid.tracks;
   }
   private beadPoint(id: string, placed: THREE.Vector3[]) {
     const list = [...this.wires].filter(([k]) => k.startsWith(id + '>') && !k.includes('>L'));
@@ -692,7 +717,7 @@ export class Stage {
     const p = new THREE.Vector3();
     for (const [, w] of use) p.add(w.curve.getPoint(0.5, tmp));
     p.divideScalar(use.length || 1);
-    if (this.layout.crowd < 1 && use.length) return this.freePoint(id, list.map(([, w]) => w), placed);
+    if (use.length) return this.freePoint(id, list.map(([, w]) => w), placed);
     // tra due pezzi vicini la pallina coprirebbe i morsetti: si mette sopra il filo
     const near = use.length && Math.min(...use.map(([, w]) => w.length)) < 1.9;
     const up = p.y > this.layout.H / 2 - 1.5 ? -1 : 1; // senza uscire dal banco
@@ -1056,9 +1081,10 @@ export class Stage {
     let i = 0;
     const ends = this.view?.digits ? 0.4 : 0; // non passare sopra le cifre dei morsetti
     for (const f of flows) {
-      const n = Math.max(1, Math.round(f.length / 0.52)), off = this.calm ? 0 : ((this.time * 1.25) / f.length) % (1 / n);
+      const n = f.even ? Math.ceil(f.length / 0.52) : Math.max(1, Math.round(f.length / 0.52)), gap = f.even ? 0.52 / f.length : 1 / n;
+      const off = this.calm ? 0 : ((this.time * 1.25) / f.length) % gap;
       for (let k = 0; k < n && i < BEADS; k++) {
-        const t = Math.min(1, k / n + off);
+        const t = Math.min(1, k * gap + off);
         if (t * f.length < ends || (1 - t) * f.length < ends) continue;
         f.at(t, tmp);
         this.current.setMatrixAt(i++, m.makeTranslation(tmp.x, tmp.y, tmp.z));

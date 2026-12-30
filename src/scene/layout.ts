@@ -33,7 +33,7 @@ export class Layout {
   fromTop(f: number) { return this.H / 2 - f * this.H; }
 
   get partScale() {
-    if (this.view.loose) return (this.narrow ? 0.8 : 0.92) * this.crowd;
+    if (this.view.loose) return (this.narrow ? 0.75 : 0.9) * this.crowd;
     if (this.view.parts.filter((p) => p.id !== TWIN).length === 1) return this.narrow ? 1.2 : 1.4;
     if (this.fan) return this.narrow ? 0.8 : 1;
     return this.narrow ? 0.86 : 1.04;
@@ -59,7 +59,7 @@ export class Layout {
   private get margins(): [number, number] {
     const w = this.right - this.left, half = PIN_X * this.partScale;
     const both = (l: number, r = l): [number, number] => [half + l, half + r];
-    if (this.view.loose) return this.narrow ? both(0.7, 0.5) : both(1.05, 0.8);
+    if (this.view.loose) return this.narrow ? both(0.82, 0.5) : both(1.05, 0.8);
     const free = w - 4 * half;
     if (this.fan) return both(Math.min(1.6, (free + 2 * OUT) * 0.66) - OUT, Math.min(1.15, Math.max(0.45, (free + 2 * OUT) * 0.24)) - OUT);
     return both(Math.max(0.34, Math.min(1.15, free / 3)));
