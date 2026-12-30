@@ -47,7 +47,20 @@ export async function comeBack(playing: boolean) {
   else worker.postMessage('controlla');
 }
 
+/** Se iOS accorcia la pagina (vedi app.css), la barretta per uscire sta già nella fascia sotto: il margine per lei non serve. */
+function trimBottom() {
+  const root = document.documentElement;
+  const top = parseFloat(getComputedStyle(root).getPropertyValue('--safe-t')) || 0;
+  const short = innerHeight > innerWidth && top > 0 && Math.abs(screen.height - innerHeight - top) < 4;
+  if (short) root.style.setProperty('--safe-b', '0px');
+  else root.style.removeProperty('--safe-b');
+}
+
 export function startPwa() {
+  if (nav.standalone) {
+    trimBottom();
+    addEventListener('resize', trimBottom);
+  }
   // un'app installata chiede al browser di non buttare via i progressi quando manca spazio
   if (installed) void navigator.storage?.persist?.();
   if (!import.meta.env.PROD || !('serviceWorker' in navigator)) return;
