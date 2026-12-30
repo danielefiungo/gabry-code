@@ -2,7 +2,7 @@
 
 **[Gioca](https://danielefiungo.github.io/gabry-code/)**
 
-Un gioco di logica per bambini curiosi, dai 7 anni in su. Si parte da un ponte che fa passare la corrente e si arriva a costruire una macchina che fa uno più uno. Poi si aprono le scatole: diodi, LED e transistor, fino a rifare con i transistor i pezzi usati all'inizio.
+Un gioco di logica per bambini curiosi, dai 7 anni in su. Si parte da un ponte che fa passare la corrente e si arriva a costruire una macchina che fa uno più uno. Per strada si incontrano diodi e LED, e alla fine si aprono le scatole: con i transistor si rifanno i pezzi usati all'inizio.
 
 Funziona nel browser, su computer, tablet e telefono. Non ha pubblicità, account o server: i progressi restano nel browser di chi gioca.
 
@@ -45,20 +45,22 @@ Serve una sola impostazione, una volta: in **Settings → Pages**, alla voce **S
 | Tocca un filo o un pezzo, poi la × | Lo toglie |
 | Trascina un pezzo dalla cassetta, o toccalo | Lo mette sul banco |
 | Tocca una pallina con la lettera | Aggiunge quel filo al quaderno |
-| Tocca una prova sotto il banco | La macchina la fa davvero, e si vede se la lampada si accende |
+| Tocca una prova nella cassetta, sotto il banco | La macchina la fa davvero, e si vede se la lampada si accende |
 | Tocca un filo di mezzo, quando il gioco lo chiede | Risponde alla domanda |
 | Tocca un diodo o un LED | Lo gira dall'altra parte |
 | Tocca un pezzo, nella caccia al guasto | Lo indica come rotto: vale solo se con quelle leve si vede che sbaglia |
 | Tasti `A` e `B`, `Ctrl`/`Cmd`+`Z` | Leve, annulla |
 | Tasti `C`, `D`… e `1`–`4` | Palline dei fili, prove da scegliere |
+| Tocca di nuovo **Prova tutto** mentre la macchina fa le prove | Lo fa finire più in fretta |
+| Tasto Indietro del browser o del telefono | Dal livello alla mappa, dalla mappa al titolo |
 
 ## Com'è fatto
 
 - `src/game`: regole, livelli, simulatore dei circuiti e salvataggio. Non sa niente della grafica.
 - `src/game/circuit.ts` tiene insieme porte logiche e componenti veri. Con i componenti più fili possono arrivare allo stesso morsetto, e la corrente può tornare indietro.
 - `src/scene`: il banco in 3D, con Three.js. Disegna quello che dice il gioco e gli riporta i gesti.
-- `src/ui`: pannelli, quaderno e mappa, con Svelte.
-- `src/ui/cues.svelte.ts` fa la regia dei messaggi: prima la stella, poi la risposta nel fumetto, poi l'obiettivo nuovo nella fascia in basso, poi un richiamo su quello che si può toccare. Se nessuno si muove, il richiamo torna. Che cosa indicare lo decide `turn`, in `src/game/game.svelte.ts`.
+- `src/ui`: scheda, quaderno, cassetta, pulsanti e mappa, con Svelte. Ogni cosa ha il suo posto: si legge sulla carta (la scheda in alto, il quaderno), si prende dalla cassetta sotto il banco, si preme in basso a destra. L'ultima frase di ogni obiettivo è la mossa da fare, e la scheda la evidenzia da sola.
+- `src/ui/cues.svelte.ts` fa la regia dei messaggi: prima la stella, poi la risposta sul foglietto, poi l'obiettivo nuovo sulla scheda in alto, poi un richiamo su quello che si può toccare. Se nessuno si muove, il richiamo torna. Che cosa indicare lo decide `turn`, in `src/game/game.svelte.ts`.
 - `src/audio`: musica ed effetti, creati dal browser senza file audio. La canzone è scritta nota per nota in `music.ts`.
 - `public`: icone, `manifest.webmanifest` (nome, colori e icone dell'app installata) e `sw.js`, che tiene una copia del gioco per usarlo senza rete. La parte nel gioco è in `src/pwa.svelte.ts`.
 - `tests`: giocano tutti i livelli dall'inizio alla fine. Si lanciano con `npm test`.

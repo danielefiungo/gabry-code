@@ -3,12 +3,12 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { ALL_COMPS, ALL_GATES, isElectric, isGate, isOutput, partOf, wireId, type Bit, type Piece } from '../game/circuit';
 import type { Turn } from '../game/game.svelte';
 import { TWIN_LAMP, type View } from '../game/view';
-import { Bead, Bridges, Lever, PartActor, Pin, Plate, WIRE_Z, WireActor, ping, type Flow } from './actors';
+import { Bead, Bridges, Lever, PartActor, Pin, Plate, WIRE_Z, WireActor, crate, ping, type Flow } from './actors';
 import { battery, legs, still } from './components';
-import { C, GATE_COLOR, Label, PITCH, Tweens, box, disc, dispose, ease, gateShape, holesTexture, mat, mesh, reflect, rod, signal } from './kit';
+import { C, GATE_COLOR, Label, PITCH, Tweens, box, disc, dispose, ease, gateShape, holesTexture, planksTexture, mat, mesh, reflect, rod, signal } from './kit';
 import { Layout, type XY } from './layout';
 import { THINGS, type Thing } from './objects';
-import { SPREAD, scenery } from './scenery';
+import { SPREAD, scenery, solderer } from './scenery';
 
 export interface StageEvents {
   flip(i: number): void;
@@ -35,12 +35,16 @@ export type Party = 'small' | 'round' | 'level' | 'chapter';
 interface Shot { d: number; x: number; y: number }
 export interface Rect { x: number; y: number; w: number; h: number }
 
-type Drag =
-  | { kind: 'wire'; from: string; detached: string | null; target: string | null; p: XY; start: XY; moved: boolean; origin: string }
+/** by è il dito che trascina: gli altri, intanto, non contano. */
+type Drag = { by: number } & (
+  | { kind: 'wire'; from: string; detached: string | null; target: string | null; p: XY; start: XY; moved: boolean; origin: string; close: string[] }
   | { kind: 'part'; id: string; off: XY; p: XY; start: XY; moved: boolean }
-  | { kind: 'tray'; type: Piece; p: XY; start: XY; moved: boolean };
+  | { kind: 'tray'; type: Piece; p: XY; start: XY; moved: boolean }
+);
 
 const TILT = 0.44;
+/** Quanto lontano da un morsetto si può toccare: il dito è meno preciso del mouse. */
+const reach = (e: PointerEvent) => (e.pointerType === 'touch' ? 0.72 : 0.55);
 const BEADS = 360;
 /** Altezza delle strisce + e −, sopra e sotto la zona di lavoro. */
 const RAIL = 0.7;
@@ -95,6 +99,11 @@ export class Stage {
   /** i fori della breadboard: zona di lavoro, plastica chiara, strisce + e − */
   private holes: Record<'work' | 'side' | 'rail', THREE.Material>;
   calm = false;
+  /** la scena è coperta: si ridisegna solo se cambia */
+  paused = false;
+  /** secondi passati senza che si muova niente, a parte la corrente */
+  private quiet = 0;
+  private skip = false;
 
   constructor(private canvas: HTMLCanvasElement, private ev: StageEvents) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
@@ -107,12 +116,10 @@ export class Stage {
     this.calm = this.tw.calm = this.cam.calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
     const s = this.scene;
-    s.background = new THREE.Color(C.dusk);
-    const pm = new THREE.PMREMGenerator(this.renderer);
-    s.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
+    s.background = new THREE.Color(C.table);
     s.environmentIntensity = 0.42;
-    reflect(s.environment);
-    s.add(new THREE.HemisphereLight('#fff4e0', '#7a5a86', 1.15));
+    this.mirror();
+    s.add(new THREE.HemisphereLight('#fff4e0', '#8a6a50', 1.15));
     const sun = new THREE.DirectionalLight('#fff0d6', 2.5);
     sun.position.set(-7, 8, 15);
     sun.castShadow = true;
@@ -124,7 +131,9 @@ export class Stage {
     this.root.add(this.deck);
     this.deck.add(this.bench);
 
-    const t = mesh(new THREE.PlaneGeometry(222, 150), mat(C.dusk, { rough: 0.85 }), 0, 0, -0.62);
+    const planks = planksTexture(C.table);
+    planks.repeat.set(222 / 16, 150 / 16);
+    const t = mesh(new THREE.PlaneGeometry(222, 150), new THREE.MeshStandardMaterial({ map: planks, roughness: 0.8 }), 0, 0, -0.62);
     t.castShadow = false;
     s.add(t);
     const pierced = (map: THREE.Texture) => new THREE.MeshStandardMaterial({ map, roughness: 0.75 });
@@ -149,8 +158,17 @@ export class Stage {
     canvas.addEventListener('pointermove', this.move);
     canvas.addEventListener('pointerup', this.up);
     canvas.addEventListener('pointercancel', this.cancel);
+    // se il tablet ha buttato via la grafica per fare spazio, i riflessi vanno ridisegnati
+    canvas.addEventListener('webglcontextrestored', this.mirror);
     this.frame = requestAnimationFrame(this.loop);
   }
+
+  /** La stanza che illumina la scena e si riflette nei metalli. */
+  private mirror = () => {
+    this.scene.environment = new THREE.PMREMGenerator(this.renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+    reflect(this.scene.environment);
+    this.stale = true;
+  };
 
   destroy() {
     cancelAnimationFrame(this.frame);
@@ -182,6 +200,73 @@ export class Stage {
       r.render(s, cam);
       out[t] = r.domElement.toDataURL('image/png');
     }
+    r.dispose();
+    r.forceContextLoss();
+    return out;
+  }
+
+  /** Le figure della mappa: di ogni livello, l'oggetto che si fa funzionare. */
+  static pictures(): Record<string, string> {
+    const r = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+    r.setSize(200, 200);
+    r.toneMapping = THREE.NeutralToneMapping;
+    const pm = new THREE.PMREMGenerator(r);
+    const s = new THREE.Scene(), sun = new THREE.DirectionalLight('#fff4e0', 2.6), cam = new THREE.PerspectiveCamera(15, 1, 0.1, 80);
+    s.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
+    s.environmentIntensity = 0.5;
+    sun.position.set(-3, 4, 6);
+    s.add(new THREE.HemisphereLight('#ffffff', '#b89a78', 1.7), sun);
+    const thing = (k: keyof typeof THINGS) => () => {
+      const t = THINGS[k](new Tweens());
+      t.set(1, [1, 1], true);
+      return t.group;
+    };
+    const nands = () => {
+      const g = new THREE.Group();
+      for (const [x, y] of [[-0.9, 0.95], [-0.9, -0.95], [1.05, 0]]) g.add(still('NAND').translateX(x).translateY(y));
+      return g;
+    };
+    const levers = () => {
+      const g = new THREE.Group();
+      for (const i of [0, 1]) {
+        const l = new Lever(i, new Tweens());
+        l.set(1, [], true);
+        g.add(l.group.translateX(i * 1.25 - 0.62));
+      }
+      return g;
+    };
+    // le lampade di «Uno più uno», ferme sull'1
+    const lamps = () => {
+      const g = new THREE.Group();
+      for (const i of [0, 1]) {
+        const t = THINGS.bulb(new Tweens());
+        t.set(i ? 0 : 1, [1, 0], true);
+        g.add(t.group.translateX(i * 1.7 - 0.85));
+      }
+      return g;
+    };
+    const what: Record<string, () => THREE.Object3D> = {
+      ponte: thing('bulb'), and: thing('safe'), or: thing('bell'), not: thing('fridge'), nand: thing('park'), mistero: crate, oggetti: thing('door'),
+      travestito: () => still('NAND'), tuttonand: nands, scale: thing('stairs'), guasto: solderer, inventa: thing('alarm'), somma: lamps, uguali: levers, diodo: () => still('DIODO'),
+      led: thing('tree'), transistor: thing('fan'), dentro: () => still('NPN'), dispettoso: thing('lamppost'),
+    };
+    const out: Record<string, string> = {};
+    for (const [id, make] of Object.entries(what)) {
+      const body = make(), size = new THREE.Box3(), off: THREE.Object3D[] = [];
+      body.traverse((o) => ((o as THREE.Sprite).isSprite || (o as THREE.Light).isLight) && off.push(o));
+      for (const o of off) o.visible = false; // gli aloni sono fatti per il banco, non per la carta
+      body.updateMatrixWorld(true);
+      body.traverseVisible((o) => (o as THREE.Mesh).isMesh && size.expandByObject(o));
+      const c = size.getCenter(new THREE.Vector3()), d = size.getSize(new THREE.Vector3());
+      const far = (Math.max(d.x, d.y + d.z * 0.4) * 0.54) / Math.tan(THREE.MathUtils.degToRad(7.5));
+      cam.position.set(c.x, c.y - far * 0.38, c.z + far * 0.925);
+      cam.lookAt(c);
+      s.add(body);
+      r.render(s, cam);
+      out[id] = r.domElement.toDataURL('image/png');
+      s.remove(body);
+    }
+    pm.dispose();
     r.dispose();
     r.forceContextLoss();
     return out;
@@ -357,14 +442,14 @@ export class Stage {
       const [x, y] = l.lamp(s.id);
       if (!a) {
         const holder = new THREE.Group();
-        const thing = THINGS[s.kind](this.tw), ask = new Label(1.5, 1.5, 118).text('?', '#ffffff');
+        const thing = THINGS[s.kind](this.tw), ask = new Label(1.5, 1.5, 118).text('?');
         const k = (l.narrow ? 0.82 : 1.08) * (s.size ?? (s.id === 'L1' ? 0.68 : s.id === 'L2' ? 0.86 : s.id === TWIN_LAMP ? 0.62 : 1));
         thing.group.scale.setScalar(k);
         ask.position.set(0, 0.25 * k, 2);
         ask.renderOrder = 6;
         ask.material.depthTest = false;
         ask.visible = false;
-        const name = new Label(2.3, 0.42, 82, 600).text(s.label);
+        const name = new Label(2.3, 0.52, 82, 600, C.white).text(s.label);
         name.position.set(0, s.id === 'L' ? -1.95 * k : -1.5 * k, 0.1);
         holder.add(thing.group, ask, name);
         holder.position.set(x, y, 0);
@@ -570,7 +655,7 @@ export class Stage {
         this.deck.add(p.group);
       }
       const hot = v.editable && !!from && (id === from || isOutput(id) !== isOutput(from));
-      p.set(this.pinAt(id), this.valueAt(id), v.digits, hot, v.badges[id], id.endsWith(':0'));
+      p.set(this.pinAt(id), this.valueAt(id), v.digits, hot);
       p.group.position.z = this.lift(id) - WIRE_Z;
       p.group.scale.setScalar(this.layout.narrow ? 1.06 : 1);
     }
@@ -655,6 +740,11 @@ export class Stage {
     }
     return best;
   }
+  /** I morsetti sotto il dito, dal più vicino. */
+  private around(p: XY, r: number) {
+    const far = (t: string) => Math.hypot(this.pinAt(t)[0] - p[0], this.pinAt(t)[1] - p[1]);
+    return this.layout.pins().filter((t) => far(t) < r).sort((a, b) => far(a) - far(b));
+  }
   private pick(e: PointerEvent): { kind: 'cross' | 'probe' | 'pin' | 'lever' | 'part' | 'tap' | 'wire' | 'touch' | 'none'; id: string } {
     const v = this.view, l = this.layout, p = this.at(e);
     const none = { kind: 'none' as const, id: '' };
@@ -665,7 +755,7 @@ export class Stage {
     };
     if (this.cross.visible && over(this.cross.position, 0.55)) return { kind: 'cross', id: '' };
     for (const [id, b] of this.beads) if (over(b.group.position, 0.58)) return { kind: 'probe', id };
-    const pin = v.editable && v.scene === 'bench' ? this.near(p, e.pointerType === 'touch' ? 0.72 : 0.55) : null;
+    const pin = v.editable && v.scene === 'bench' ? this.near(p, reach(e)) : null;
     if (pin) return { kind: 'pin', id: pin };
     for (let i = 0; i < v.levers.length; i++) {
       const [x, y] = l.lever(i), q = this.at(e, 0.6);
@@ -703,10 +793,10 @@ export class Stage {
     if (h.kind === 'lever') return this.ev.flip(Number(h.id));
     if (h.kind === 'wire') return this.ev.select(h.id);
     if (h.kind === 'none') return this.ev.select(null);
-    if (h.kind === 'pin') this.drag = { kind: 'wire', from: h.id, origin: h.id, detached: null, target: null, p, start: [e.clientX, e.clientY], moved: false };
+    if (h.kind === 'pin') this.drag = { by: e.pointerId, kind: 'wire', from: h.id, origin: h.id, close: this.around(p, reach(e)), detached: null, target: null, p, start: [e.clientX, e.clientY], moved: false };
     else {
       const [x, y] = this.layout.part(this.view.parts.find((q) => q.id === h.id)!);
-      this.drag = { kind: 'part', id: h.id, off: [x - p[0], y - p[1]], p, start: [e.clientX, e.clientY], moved: false };
+      this.drag = { by: e.pointerId, kind: 'part', id: h.id, off: [x - p[0], y - p[1]], p, start: [e.clientX, e.clientY], moved: false };
     }
     this.canvas.setPointerCapture(e.pointerId);
   };
@@ -715,14 +805,15 @@ export class Stage {
   dragFromTray(type: Piece, e: PointerEvent) {
     if (this.drag) return;
     this.cam.finish('slide');
-    this.drag = { kind: 'tray', type, p: this.at(e, 1), start: [e.clientX, e.clientY], moved: false };
+    this.drag = { by: e.pointerId, kind: 'tray', type, p: this.at(e, 1), start: [e.clientX, e.clientY], moved: false };
     const move = (q: PointerEvent) => this.move(q);
     const end = (q: PointerEvent) => {
+      if (q.pointerId !== e.pointerId) return;
       removeEventListener('pointermove', move);
       removeEventListener('pointerup', end);
       removeEventListener('pointercancel', end);
       if (q.type === 'pointerup') this.up(q);
-      else this.cancel();
+      else this.cancel(q);
     };
     addEventListener('pointermove', move);
     addEventListener('pointerup', end);
@@ -738,21 +829,19 @@ export class Stage {
       }
       return;
     }
+    if (d.by !== e.pointerId) return;
     if (!d.moved) {
       if (Math.hypot(e.clientX - d.start[0], e.clientY - d.start[1]) < 8) return;
       d.moved = true;
       this.ev.drag('pick');
-      // dove i fili possono incontrarsi se ne aggiunge uno, senza staccare quello che c'è
-      if (d.kind === 'wire' && !isOutput(d.from) && !isElectric(this.view!)) {
-        const w = this.view!.wires.find((w) => w.to === d.from);
-        if (w) {
-          d.detached = wireId(w);
-          d.from = w.from;
-        }
-      }
+      if (d.kind === 'wire') this.take(d, d.origin);
     }
     d.p = this.at(e, d.kind === 'tray' ? 1 : WIRE_Z);
     if (d.kind === 'wire') {
+      // con due morsetti sotto il dito, quello giusto si capisce da dove si va a finire
+      const goal = d.close.length > 1 ? this.near(d.p, 1.05, (t) => !d.close.includes(t)) : null;
+      const from = goal && d.close.find((t) => isOutput(t) !== isOutput(goal));
+      if (from && from !== d.origin) this.take(d, from);
       const t = this.near(d.p, 1.05, (t) => isOutput(t) !== isOutput(d.from));
       if (t && t !== d.target) this.ev.drag('snap');
       d.target = t;
@@ -778,9 +867,17 @@ export class Stage {
     this.placeCross();
   };
 
-  private up = (_e: PointerEvent) => {
+  /** Il filo parte da questo morsetto. Se è un ingresso già occupato si stacca il suo; dove i fili possono incontrarsi se ne aggiunge un altro. */
+  private take(d: Extract<Drag, { kind: 'wire' }>, pin: string) {
+    const w = isOutput(pin) || isElectric(this.view!) ? undefined : this.view!.wires.find((w) => w.to === pin);
+    d.origin = pin;
+    d.from = w?.from ?? pin;
+    d.detached = w ? wireId(w) : null;
+  }
+
+  private up = (e: PointerEvent) => {
     const d = this.drag;
-    if (!d) return;
+    if (!d || d.by !== e.pointerId) return;
     this.endDrag();
     if (d.kind === 'wire') {
       if (!d.moved) return this.ev.tapPin(d.origin);
@@ -796,7 +893,9 @@ export class Stage {
       } else this.ev.removePart(d.id);
     } else if (d.moved && this.layout.inside(d.p)) this.ev.place(d.type, this.layout.norm(d.p));
   };
-  private cancel = () => this.endDrag();
+  private cancel = (e: PointerEvent) => {
+    if (this.drag?.by === e.pointerId) this.endDrag();
+  };
   private endDrag() {
     this.drag = null;
     this.temp.group.visible = false;
@@ -884,6 +983,9 @@ export class Stage {
 
   private loop = (now: number) => {
     this.frame = requestAnimationFrame(this.loop);
+    // sotto la mappa la scena resta ferma; quando non succede niente da un po' basta un fotogramma su due
+    if (this.paused && !this.stale) return;
+    if (this.quiet > 4 && (this.skip = !this.skip)) return;
     const dt = Math.min(0.05, (now - this.last) / 1000 || 0);
     this.last = now;
     this.time += dt;
@@ -897,6 +999,7 @@ export class Stage {
     // le ombre si ridisegnano a ogni fotogramma solo quando si muove qualcosa
     const moving = this.tw.busy || this.cam.busy || !!this.drag || !!this.confetti;
     if (this.stale || (moving && this.weak < 2) || ++this.tick % (this.weak ? 8 : 3) === 0) this.renderer.shadowMap.needsUpdate = true;
+    this.quiet = moving || this.stale ? 0 : this.quiet + dt;
     this.stale = false;
     this.adapt(dt);
     this.renderer.render(this.scene, this.camera);

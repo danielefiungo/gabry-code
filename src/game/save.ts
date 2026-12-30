@@ -1,4 +1,4 @@
-import type { Circuit } from './circuit';
+import { isGate, type Circuit } from './circuit';
 
 export interface SaveData {
   /** formato del salvataggio */
@@ -13,12 +13,20 @@ export interface SaveData {
 
 const KEY = 'officina-delle-invenzioni';
 export const emptySave = (): SaveData => ({
-  v: 2, stars: {}, level: 0, bench: { parts: [], wires: [] }, name: '', music: true, sound: true,
+  v: 3, stars: {}, level: 0, bench: { parts: [], wires: [] }, name: '', music: true, sound: true,
 });
 
-/** I progressi della prima versione: gli oggetti del livello 7 ora stanno in fondo ai livelli dei loro pezzi. */
+/** I progressi delle versioni di prima: nessuna stella si perde quando i livelli cambiano. */
 export function migrate(d: Partial<SaveData>): Partial<SaveData> {
-  if (d.v === 2) return d;
+  if (d.v === 3) return d;
+  const { inventa, ...stars } = (d.v === 2 ? d : first(d)).stars ?? {};
+  // «Le due uguali» era la terza macchina di «Inventa la macchina»
+  if (inventa) stars.inventa = inventa.slice(0, 2);
+  if (inventa?.[2]) stars.uguali = [1];
+  return { ...d, v: 3, stars };
+}
+/** Dalla prima alla seconda: gli oggetti del livello 7 ora stanno in fondo ai livelli dei loro pezzi. */
+function first(d: Partial<SaveData>): Partial<SaveData> {
   const { manca = [], ...stars } = d.stars ?? {};
   ['not', 'and', 'or', 'nand'].forEach((id, i) => {
     if (manca[i]) stars[id] = [0, 1, 2].map((k) => stars[id]?.[k] ?? 0).concat(1);
@@ -28,12 +36,20 @@ export function migrate(d: Partial<SaveData>): Partial<SaveData> {
   return { ...d, v: 2, stars };
 }
 
+/** Una macchina salvata si può ancora montare? */
+const sound = (b: unknown): b is Circuit => {
+  const { parts, wires } = (b ?? {}) as Partial<Circuit>;
+  return Array.isArray(parts) && Array.isArray(wires)
+    && parts.every((p) => p && typeof p.id === 'string' && isGate(p.type) && Number.isFinite(p.x) && Number.isFinite(p.y))
+    && wires.every((w) => w && typeof w.from === 'string' && typeof w.to === 'string');
+};
+
 export function loadSave(): SaveData {
   const base = emptySave();
   try {
     const d = JSON.parse(localStorage.getItem(KEY) ?? 'null');
     if (!d || typeof d !== 'object') return base;
-    const bench = Array.isArray(d.bench?.parts) && Array.isArray(d.bench?.wires) ? d.bench : base.bench;
+    const bench = sound(d.bench) ? d.bench : base.bench;
     const stars = d.stars && typeof d.stars === 'object' ? d.stars : {};
     return { ...base, ...migrate({ ...d, stars }), bench };
   } catch {
@@ -41,9 +57,16 @@ export function loadSave(): SaveData {
   }
 }
 
+export const allStars = (a: SaveData['stars'], b: SaveData['stars']): SaveData['stars'] =>
+  Object.fromEntries([...new Set([...Object.keys(a), ...Object.keys(b)])].map((id) => {
+    const x = a[id] ?? [], y = b[id] ?? [];
+    return [id, Array.from({ length: Math.max(x.length, y.length) }, (_, i) => (x[i] || y[i] ? 1 : 0))];
+  }));
+
 export function writeSave(d: SaveData) {
   try {
-    localStorage.setItem(KEY, JSON.stringify(d));
+    // con il gioco aperto in due schede le stelle prese nell'altra non si perdono
+    localStorage.setItem(KEY, JSON.stringify({ ...d, stars: allStars(loadSave().stars, d.stars) }));
   } catch {
     // navigazione privata o memoria piena: si gioca lo stesso, senza salvataggio
   }

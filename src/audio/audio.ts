@@ -108,7 +108,8 @@ export class Sound {
     const loud = now.lamps.find((l) => (l.kind === 'bell' || l.kind === 'alarm') && l.value === 1), bell = !!loud;
     if (bell && !this.bellTimer) {
       const ring = () => {
-        if (!this.ctx || !this.soundOn) return;
+        // con il gioco in secondo piano il tempo dell'audio è fermo: le note si accumulerebbero
+        if (!this.ctx || !this.soundOn || this.ctx.state !== 'running') return;
         const t = this.ctx.currentTime;
         // la sirena alterna due note, piano
         if (loud.kind === 'alarm') return this.fx.tone((this.wail = !this.wail) ? 780 : 590, t, 0.38, 0.1, { type: 'triangle' });

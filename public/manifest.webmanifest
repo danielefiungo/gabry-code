@@ -7,8 +7,8 @@
   "start_url": "./",
   "scope": "./",
   "display": "fullscreen",
-  "background_color": "#3d2449",
-  "theme_color": "#3d2449",
+  "background_color": "#7b4a29",
+  "theme_color": "#7b4a29",
   "categories": ["games", "education", "kids"],
   "launch_handler": { "client_mode": "focus-existing" },
   "icons": [

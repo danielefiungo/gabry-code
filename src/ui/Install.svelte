@@ -26,10 +26,10 @@
 </dialog>
 
 <style>
-  .install { pointer-events: auto; color: var(--paper); background: #1c0d26c4; box-shadow: none; font-size: 16px; }
+  .install { pointer-events: auto; color: var(--paper); background: var(--veil); box-shadow: none; font-size: 16px; }
   .install:active:not(:disabled) { box-shadow: none; }
   dialog { pointer-events: auto; border: 0; padding: 0; border-radius: 24px; background: var(--paper); color: var(--ink); width: min(440px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); }
-  dialog::backdrop { background: #1c0d26c4; }
+  dialog::backdrop { background: var(--veil); }
   div { padding: 24px; display: grid; gap: 14px; }
   h2 { font-size: 23px; font-weight: 800; line-height: 1.15; }
   ol { margin: 0; padding-left: 24px; display: grid; gap: 10px; }

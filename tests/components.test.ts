@@ -95,14 +95,14 @@ describe('dentro le scatole', () => {
     expect(g.phase).toBe('full');
     g.act('close');
     expect([g.view.scene, g.view.parts[0].type]).toEqual(['bench', 'DIODO']);
-    expect(ids(g)).toEqual(['ask']);
-    g.act('ask');
+    expect(g.message).toBe('Questo pezzo si chiama DIODO.'); // il nome, e subito la domanda
+    expect(g.cards.map((c) => c.levers.join('')).sort()).toEqual(['10', '11']); // si chiede solo della freccia
     expect([g.levers, g.view.lamps[0].value]).toEqual([[0, 0], null]);
     g.setRow([1, 1]);
     expect(g.view.lamps[0].value).toBeNull(); // girare e alzare non svela la risposta
     g.choose(lit(g)[0]);
     expect(g.stars('diodo')).toEqual([true, true, true, false]);
-    expect(g.message).toContain('il diodo adesso è tuo');
+    expect(g.message).toContain('Il diodo adesso è tuo');
   });
 
   it('citofono: senza diodi si accendono tutte e due le lucine', async () => {
@@ -149,11 +149,15 @@ describe('dentro le scatole', () => {
     g.on((e) => events.push(e));
     g.rows.forEach((r) => g.setRow(r));
     g.act('close');
-    g.act('ask');
     expect(g.view.parts[0].closed).toBeNull(); // il ponte è coperto
-    g.choose(lit(g, 0)[0]);
+    // si chiede del ponte: a unirlo basta la leva B, anche se la lampada resta spenta
+    const pick = (...l: number[]) => g.choose(g.cards.findIndex((c) => c.levers.join() === l.join()));
+    pick(1, 0);
     expect([g.view.scene, g.asking]).toEqual(['bridges', true]);
-    g.choose(lit(g)[0]);
+    pick(0, 1);
+    expect([g.asking, g.view.lamps[0].value]).toEqual([true, 0]);
+    pick(1, 1);
+    expect(g.asking).toBe(false);
     expect(events).toContain('earn');
     expect(g.stars('transistor')).toEqual([true, true, false, false]);
     g.act('next');
@@ -234,12 +238,28 @@ describe('ripara e costruisci', () => {
     g.start(levelIndex('guasto'));
     const first = g.parts.findIndex((p) => p.stuck !== undefined) + ':' + g.parts.find((p) => p.stuck !== undefined)!.stuck;
     expect(ids(g)).toEqual([]);
-    g.tapPart('p1'); // p1 è fermo su 0: con le leve giù si vede subito
+    g.tapPart('p1'); // all'inizio il pezzo rotto sembra sano: a caso non si trova
+    expect(g.phase).toBe('try');
+    g.setRow([0, 0]); // p1 è fermo su 0: con le leve giù si vede
+    g.tapPart('p1');
     expect(g.stars('guasto')).toEqual([true, false, false, true]);
     expect(g.view.parts[0].rev).toBe(1);
     expect(ids(g)).toEqual(['next', 'restart']);
     g.act('restart');
     expect(g.parts.findIndex((p) => p.stuck !== undefined) + ':' + g.parts.find((p) => p.stuck !== undefined)!.stuck).not.toBe(first);
+  });
+
+  it('nessun guasto si vede con le leve di partenza', () => {
+    const level = LEVELS[levelIndex('guasto')];
+    if (level.kind !== 'build') throw new Error();
+    level.rounds.forEach((round, r) =>
+      round.faults!.forEach((fault, k) => {
+        const g = game(() => (k + 0.5) / round.faults!.length);
+        g.start(levelIndex('guasto'), r);
+        g.tapPart('p' + (fault[0] + 1));
+        expect(g.phase, `${r} ${fault}`).toBe('try');
+      }),
+    );
   });
 
   const build = (g: Game, parts: Gate[], wires: string) => {
@@ -256,13 +276,14 @@ describe('ripara e costruisci', () => {
     at(g, 'inventa', 1);
     build(g, ['NOT', 'OR'], 'B>p1:0 p1>p2:1 A>p2:0 p2>L');
     expect(await test(g)).toBe(true);
-    at(g, 'inventa', 2);
+    expect(g.stars('inventa')).toEqual([true, true]);
+    at(g, 'uguali');
     build(g, ['OR', 'NAND', 'NAND'], 'A>p1:0 B>p1:1 A>p2:0 B>p2:1 p1>p3:0 p2>p3:1 p3>L');
     expect(await test(g)).toBe(true);
-    expect(g.stars('inventa')).toEqual([true, true, true]);
+    expect(g.stars('uguali')).toEqual([true]);
     expect(g.save.bench.parts.length).toBe(0); // il banco di «Uno più uno» non si tocca
   });
-  it('dopo «Uno più uno» si va al capitolo dei componenti', async () => {
+  it('dopo «Uno più uno» si va alle due uguali', async () => {
     const g = at(game(), 'somma');
     build(g, ['AND'], 'A>p1:0 B>p1:1 p1>L2');
     expect(await test(g)).toBe(true);
@@ -272,7 +293,7 @@ describe('ripara e costruisci', () => {
     expect(await test(g)).toBe(true);
     expect(ids(g)).toEqual(['next', 'clear']);
     g.act('next');
-    expect(g.level.id).toBe('diodo');
+    expect(g.level.id).toBe('uguali');
   });
 });
 

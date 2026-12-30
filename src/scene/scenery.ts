@@ -206,7 +206,7 @@ function transistor() {
 }
 
 /** Il saldatore nel suo portasaldatore a molla: punta verso l'alto, cavo verso il basso. */
-function solderer() {
+export function solderer() {
   const g = new THREE.Group(), steel = metal('steel'), rubber = mat(DARK, { rough: 0.6 }), z = 0.42;
   const iron = new THREE.Group();
   iron.position.z = z;
@@ -254,7 +254,7 @@ function multimeter() {
   scale ??= scaleTexture();
   const ring = mesh(new THREE.CircleGeometry(0.6, 40), new THREE.MeshStandardMaterial({ map: scale, roughness: 0.5 }), 0, -0.3, 0.575);
   ring.castShadow = false;
-  g.add(box(1.74, 3, 0.5, mat(C.coral, { rough: 0.5 }), 0, 0, 0.26, 0.2), box(1.44, 2.7, 0.12, mat(DARK, { rough: 0.45 }), 0, 0, 0.51, 0.05), ring);
+  g.add(box(1.74, 3, 0.5, mat('#56707c', { rough: 0.5 }), 0, 0, 0.26, 0.2), box(1.44, 2.7, 0.12, mat(DARK, { rough: 0.45 }), 0, 0, 0.51, 0.05), ring);
   g.add(box(1.28, 0.86, 0.05, mat('#141216', { rough: 0.3 }), 0, 0.84, 0.575, 0.02), box(1.12, 0.7, 0.02, mat('#7f8a76', { rough: 0.25 }), 0, 0.84, 0.602, 0.008));
   const knob = new THREE.Group();
   knob.position.set(0, -0.3, 0.65);

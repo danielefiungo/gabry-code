@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
   <defs>
     <radialGradient id="tavolo" cx="256" cy="205" r="330" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#e59a3c" /><stop offset=".5" stop-color="#7a4562" /><stop offset="1" stop-color="#3d2449" />
+      <stop offset="0" stop-color="#e59a3c" /><stop offset=".5" stop-color="#9a5a30" /><stop offset="1" stop-color="#5a331b" />
     </radialGradient>
     <radialGradient id="vetro" cx="232" cy="176" r="165" gradientUnits="userSpaceOnUse">
       <stop offset="0" stop-color="#fffbe0" /><stop offset=".5" stop-color="#ffe15a" /><stop offset="1" stop-color="#ffb81f" />
@@ -10,7 +10,7 @@
   </defs>
   <g clip-path="url(#bordo)">
     <rect width="512" height="512" fill="url(#tavolo)" />
-    <path d="M-20 424H532" stroke="#1c0d26" stroke-opacity=".45" stroke-width="46" transform="translate(0 14)" />
+    <path d="M-20 424H532" stroke="#24120a" stroke-opacity=".45" stroke-width="46" transform="translate(0 14)" />
     <path d="M-20 420H532" stroke="#ffd52e" stroke-width="46" />
     <path d="M-20 408H532" stroke="#fff0a0" stroke-width="8" />
     <g fill="#fff"><circle cx="44" cy="420" r="12" /><circle cx="118" cy="420" r="12" /><circle cx="394" cy="420" r="12" /><circle cx="468" cy="420" r="12" /></g>

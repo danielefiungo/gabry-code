@@ -41,7 +41,7 @@ export class Layout {
     return PIN_X * s + Math.max(0.34, Math.min(1.15, gap));
   }
   lever(i: number): XY {
-    const f = this.view.levers.length === 1 ? 0.47 : this.view.loose ? [0.2, 0.52][i] : [0.25, 0.68][i];
+    const f = this.view.levers.length === 1 ? 0.47 : this.view.loose ? [0.2, this.view.free ? 0.52 : 0.6][i] : [0.25, 0.68][i];
     return [this.left - this.LW * 0.52, this.fromTop(f)];
   }
   lamp(id: string): XY {

@@ -20,7 +20,7 @@ export class Lever {
   group = new THREE.Group();
   private stick = new THREE.Group();
   private letter: Label;
-  private name = new Label(2.1, 0.66, 50, 600);
+  private name = new Label(2.1, 0.9, 46, 600, C.white);
   private angle = -0.85;
   constructor(i: number, private tw: Tweens) {
     const steel = metal('steel');
@@ -29,7 +29,7 @@ export class Lever {
     this.stick.position.z = 0.16;
     this.stick.add(rod(V(0, 0, 0), V(0, 0, 0.95), 0.1, steel), ball(0.36, mat(LEVER_COLORS[i], { rough: 0.25 }), 0, 0, 1.02));
     this.letter = new Label(0.5, 0.5, 112).text('AB'[i]);
-    this.name.position.set(0, -1.28, 0.05);
+    this.name.position.set(0, -1.36, 0.05);
     this.group.add(this.stick, this.letter, this.name);
     this.pose(this.angle);
   }
@@ -178,7 +178,7 @@ export class PartActor {
   }
 }
 
-function crate() {
+export function crate() {
   const g = new THREE.Group();
   const w = mat('#b9793a', { rough: 0.7 }), d = mat('#7a4a1f', { rough: 0.7 });
   g.add(box(1.72, 1.5, 0.85, w, 0, 0, 0.5, 0.07));
@@ -194,7 +194,6 @@ export class Pin {
   group = new THREE.Group();
   private cap: THREE.Mesh;
   private digit = new Label(0.4, 0.4, 108);
-  private badge: THREE.Group | null = null;
   private ring: THREE.Mesh;
   constructor() {
     this.cap = disc(0.215, 0.1, signal(0), 0, 0, WIRE_Z + 0.1);
@@ -204,18 +203,13 @@ export class Pin {
     this.ring = mesh(new THREE.TorusGeometry(0.42, 0.055, 10, 32), mat(C.on, { glow: 0.7 }), 0, 0, WIRE_Z);
     this.ring.castShadow = false;
     this.ring.visible = false;
-    this.group.add(disc(0.29, 0.36, metal('brass'), 0, 0, 0.24), this.cap, this.digit, this.ring);
+    this.group.add(disc(0.29, 0.36, metal('satin'), 0, 0, 0.24), this.cap, this.digit, this.ring);
   }
-  set(at: XY, v: Bit | null, digits: boolean, hot: boolean, badge?: string, badgeUp = true) {
+  set(at: XY, v: Bit | null, digits: boolean, hot: boolean) {
     this.group.position.set(at[0], at[1], 0);
     this.cap.material = signal(v);
     this.digit.text(digits ? (v === null ? '?' : String(v)) : '', v ? C.ink : '#ffffff');
     this.ring.visible = hot;
-    if (badge && !this.badge) {
-      this.badge = chip(badge);
-      this.badge.position.set(-0.42, badgeUp ? 0.42 : -0.42, 0.5);
-      this.group.add(this.badge);
-    }
   }
 }
 function chip(letter: string) {
@@ -274,7 +268,9 @@ export class WireActor implements Flow {
     if (k === this.key) return;
     this.key = k;
     const h = Math.max(0.75, Math.abs(b[0] - a[0]) * 0.5), far = Math.hypot(b[0] - a[0], b[1] - a[1]), lift = Math.min(1.35, 0.35 + far * 0.16);
-    this.curve = new THREE.CubicBezierCurve3(V(a[0], a[1], za), V(a[0] + h, a[1], za + lift), V(b[0] - h, b[1], zb + lift), V(b[0], b[1], zb));
+    // chi sale quasi in verticale si sposta di lato: due fili vicini non corrono uno sull'altro
+    const side = Math.abs(b[0] - a[0]) < 1.4 && b[1] - a[1] > 1.5 ? 0.95 : 0;
+    this.curve = new THREE.CubicBezierCurve3(V(a[0], a[1], za), V(a[0] + h + side, a[1], za + lift), V(b[0] - h + side, b[1], zb + lift), V(b[0], b[1], zb));
     this.length = this.curve.getLength();
     this.base.geometry.dispose();
     this.base.geometry = new THREE.TubeGeometry(this.curve, 44, this.radius, 10);

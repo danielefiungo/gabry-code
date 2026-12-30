@@ -77,7 +77,7 @@ export function lens(color: string, on: boolean) {
   const k = color + on;
   let m = lenses.get(k);
   if (!m) {
-    m = new THREE.MeshStandardMaterial({ color: new THREE.Color(color).multiplyScalar(0.5), roughness: 0.14, transparent: !on, opacity: on ? 1 : 0.88 });
+    m = new THREE.MeshStandardMaterial({ color: new THREE.Color(color).multiplyScalar(on ? 0.5 : 0.14), roughness: on ? 0.14 : 0.5, transparent: !on, opacity: on ? 1 : 0.96 });
     if (on) {
       m.emissive = new THREE.Color(color);
       m.emissiveIntensity = 0.75;
@@ -181,8 +181,8 @@ function jumper(): Body {
 }
 
 /** Qualunque pezzo che può stare sul banco. color vale solo per i LED. */
-export function pieceBody(t: Piece, tw: Tweens, color: string = C.coral): Body {
-  if (isGate(t)) return { group: gateBody(t), set() {} };
+export function pieceBody(t: Piece, tw: Tweens, color: string = C.coral, bench = true): Body {
+  if (isGate(t)) return { group: gateBody(t, bench), set() {} };
   if (isTransistor(t)) return transistor(tw, t === 'PNP');
   return t === 'DIODO' ? diode(tw) : t === 'LED' ? led(tw, color) : jumper();
 }
@@ -211,7 +211,7 @@ export function battery() {
 
 /** Il pezzo fermo per le immagini della cassetta: il ponte mostra com'è quando al comando non arriva niente. */
 export function still(t: Piece) {
-  const b = pieceBody(t, new Tweens(), '#ff5a4d');
+  const b = pieceBody(t, new Tweens(), '#ff5a4d', false);
   b.set({ inputs: [0, 0], out: 0, turned: false, closed: (t === 'PNP' ? 1 : 0) as Bit, lit: false }, true);
   return b.group;
 }

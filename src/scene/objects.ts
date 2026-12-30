@@ -156,7 +156,7 @@ function bell(tw: Tweens): Thing {
   const swing = new THREE.Group();
   swing.position.set(0, 1.05, 0.75);
   const pts = [[0.08, 0], [0.3, -0.08], [0.46, -0.32], [0.54, -0.8], [0.66, -1.25], [0.92, -1.55], [0.88, -1.62], [0.6, -1.5]].map(([x, y]) => new THREE.Vector2(x, y));
-  const brass = new THREE.MeshStandardMaterial({ color: C.brass, roughness: 0.28, metalness: 0.65, side: THREE.DoubleSide, emissive: '#ffb300', emissiveIntensity: 0 });
+  const brass = new THREE.MeshStandardMaterial({ color: '#7f95a3', roughness: 0.28, metalness: 0.65, side: THREE.DoubleSide, emissive: '#ffb300', emissiveIntensity: 0 });
   swing.add(mesh(new THREE.LatheGeometry(new THREE.SplineCurve(pts).getPoints(40), 40), brass), ball(0.17, mat('#7a5320', { rough: 0.4, metal: 0.4 }), 0, -1.72, 0));
   group.add(swing, box(1.7, 0.24, 0.6, mat(C.woodDark), 0, 1.22, 0.45), box(0.2, 0.7, 0.4, mat(C.woodDark), 0, 1.2, 0.2));
   const waves = [0, 1].map((i) => {
@@ -177,6 +177,7 @@ function bell(tw: Tweens): Thing {
     set(v, _l, instant) {
       on = !!v;
       if (instant) amp = on ? 1 : 0;
+      brass.color.set(on ? C.brass : '#7f95a3'); // zitta è d'acciaio, quando suona diventa d'oro
       brass.emissiveIntensity = on ? 0.25 : 0;
     },
     tick(dt, t) {

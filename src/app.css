@@ -1,17 +1,17 @@
 :root {
   color-scheme: light;
   --ink: #2a1a12; --paper: #fbf5ea; --paper2: #ecdfc6; --deep: #0c3a3f; --teal: #17616a;
-  --on: #ffd52e; --coral: #f0643f; --wood: #e9bd7c; --edge: #a8743a;
+  --on: #ffd52e; --coral: #f0643f; --wood: #e9bd7c; --edge: #b99b6c;
+  /* il tavolo: com'è in ombra, e il velo che lo scurisce sotto la mappa */
+  --table: #7b4a29; --veil: #22110ad9;
   --safe-t: env(safe-area-inset-top, 0px); --safe-b: env(safe-area-inset-bottom, 0px);
 }
 *, *::before, *::after { box-sizing: border-box; min-width: 0; }
 html, body { height: 100%; margin: 0; }
 /* Nell'app installata su iPhone la pagina può risultare più bassa dello schermo (bugs.webkit.org/313800). Nella fascia
    che resta sotto non si può disegnare: iOS ci mette lo sfondo della pagina, che perciò è del colore di quello che le sta sopra. */
-html, body { background: #3d2449; }
-html:has(.start), html:has(.start) body { background: #4c2950; }
-html:has(.map), html:has(.map) body { background: #281330; }
-html:has(.play), html:has(.play) body { background: var(--deep); }
+html, body { background: var(--table); }
+html:has(.map), html:has(.map) body { background: #2f190e; }
 body { color: var(--ink); font: 400 17px/1.45 Lexend, Verdana, sans-serif; overflow: hidden; overscroll-behavior: none; -webkit-text-size-adjust: 100%; }
 h1, h2, h3, p { margin: 0; }
 button { font: 600 17px/1.2 Lexend, Verdana, sans-serif; color: var(--ink); border: 0; border-radius: 14px; min-height: 48px; padding: 10px 18px; background: var(--paper); box-shadow: 0 4px 0 var(--edge); cursor: pointer; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }

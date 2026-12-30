@@ -69,9 +69,6 @@ export interface Round {
   editable?: boolean;
   /** un oggetto e un posto vuoto: niente cifre sui morsetti né passo passo */
   plain?: boolean;
-  /** etichette fisse sugli ingressi e colonne relative */
-  badges?: Record<string, string>;
-  badgeColumns?: { name: string; source: string }[];
   /** fili di mezzo già nel quaderno all'inizio */
   probes?: string[];
   quiz?: Question[];
@@ -93,7 +90,12 @@ export interface ExploreLevel extends Base {
   compare?: Gate;
   intro: string;
   full: string;
+  /** come si chiama: si legge mentre si risponde, quindi non dice quando si accende */
   named?: string;
+  /** che cosa si è capito, detto dopo la risposta giusta */
+  found: string;
+  /** la domanda, se non è «quando si accende la lampada?» in tutte le prove; con bridge si chiede del ponte e non della lampada */
+  ask?: { text: string; rows?: Bit[][]; bridge?: boolean };
   /** il pezzo appena scoperto, messo subito al lavoro */
   use?: Round;
 }
@@ -146,15 +148,17 @@ export const LEVELS: Level[] = [
     id: 'ponte', kind: 'explore', gate: 'FILO', title: 'Il ponte', stars: EXPLORE_STARS,
     intro: 'La corrente parte dalla pila e vuole arrivare alla lampada. Alza la leva A.',
     full: 'Quaderno pieno! Se la corrente arriva scriviamo 1, se non arriva scriviamo 0.',
+    found: 'Giusto! Il ponte non ha più segreti.',
   },
   {
     id: 'and', kind: 'explore', gate: 'AND', title: 'Due ponti in fila', stars: [...EXPLORE_STARS, 'La cassaforte'],
     intro: 'Adesso i ponti sono due. Prova tutti i modi di mettere le leve e riempi il quaderno.',
     full: 'Quaderno pieno! La lampada si accende in un caso solo.',
-    named: 'Questa scatola si chiama AND. In inglese vuol dire «e»: servono A e B.',
+    named: 'Questa scatola si chiama AND: in inglese vuol dire «e». Dentro ci sono i ponti e la pila.',
+    found: 'Si accende solo così: servono A e B. AND adesso è tuo!',
     use: {
       ...oneSlot(2), title: 'La cassaforte', star: 3, want: 'AND',
-      intro: 'La cassaforte si apre solo con tutte e due le chiavi. Metti il pezzo che serve, poi collauda.',
+      intro: 'La cassaforte si apre solo con tutte e due le chiavi. Metti AND nel posto vuoto, poi prova tutto.',
       leverNames: [['chiave', 'viola'], ['chiave', 'verde']], object: 'safe', lampName: 'cassaforte',
       hint: 'Con una chiave sola deve restare chiusa. Quale scatola si accende in un caso solo?',
     },
@@ -163,10 +167,11 @@ export const LEVELS: Level[] = [
     id: 'or', kind: 'explore', gate: 'OR', title: 'Due strade', stars: [...EXPLORE_STARS, 'Il campanello'],
     intro: 'Qui la corrente può passare da due strade. Prova tutte le leve e scopri quando si accende la lampada.',
     full: 'Quaderno pieno! La lampada resta spenta in un caso solo.',
-    named: 'Questa scatola si chiama OR. In inglese vuol dire «oppure»: basta A oppure B. Vanno bene anche tutti e due.',
+    named: 'Questa scatola si chiama OR: in inglese vuol dire «oppure».',
+    found: 'Le hai trovate tutte: basta A oppure B, e vanno bene anche tutti e due. OR adesso è tuo!',
     use: {
       ...oneSlot(2), title: 'Il campanello', star: 3, want: 'OR',
-      intro: 'Una casa, due pulsanti. Il campanello suona se qualcuno ne preme almeno uno. Metti il pezzo giusto e collauda.',
+      intro: 'Una casa, due pulsanti. Il campanello suona se qualcuno ne preme almeno uno. Metti il pezzo giusto e prova tutto.',
       leverNames: [['pulsante', 'cancello'], ['pulsante', 'porta']], object: 'bell', lampName: 'campanello',
       hint: 'Deve stare zitto in un caso solo: quando nessuno preme.',
     },
@@ -175,10 +180,11 @@ export const LEVELS: Level[] = [
     id: 'not', kind: 'explore', gate: 'NOT', title: 'Il ponte dispettoso', stars: [...EXPLORE_STARS, 'La luce del frigo'],
     intro: 'Questo ponte ha una pallina bianca e fa il dispettoso. Prova la leva.',
     full: 'Quaderno pieno! Fa sempre il contrario della leva.',
-    named: 'Questa scatola si chiama NOT. In inglese vuol dire «non». La pallina bianca vuol dire «al contrario».',
+    named: 'Questa scatola si chiama NOT: in inglese vuol dire «non». La pila è rimasta dentro.',
+    found: 'Si accende solo così: la pallina bianca vuol dire «al contrario». NOT adesso è tuo!',
     use: {
       ...oneSlot(1), title: 'La luce del frigo', star: 3, want: 'NOT',
-      intro: 'La luce del frigo deve spegnersi quando la porta è chiusa. Metti il pezzo che serve e collauda.',
+      intro: 'La luce del frigo deve spegnersi quando la porta è chiusa. Metti il pezzo che serve e prova tutto.',
       leverNames: [['porta', 'chiusa']], object: 'fridge', lampName: 'luce',
       hint: 'Quando la porta è aperta, la leva è giù: 0. E la luce deve essere 1.',
     },
@@ -187,10 +193,11 @@ export const LEVELS: Level[] = [
     id: 'nand', kind: 'explore', gate: 'NAND', compare: 'AND', title: 'Due ponti dispettosi', stars: [...EXPLORE_STARS, 'Il parcheggio'],
     intro: 'Due strade e due ponti dispettosi. Prova tutte le leve e scopri come si spegne la lampada.',
     full: 'Quaderno pieno! Guarda la colonna di AND: qui ogni riga è al contrario.',
-    named: 'Questa scatola si chiama NAND: NOT più AND. Ha la forma di AND, con la pallina del contrario.',
+    named: 'Questa scatola si chiama NAND: NOT più AND.',
+    found: 'Le hai trovate tutte: fa il contrario di AND, e per questo ha la pallina bianca. NAND adesso è tuo!',
     use: {
       ...oneSlot(2), title: 'Il parcheggio', star: 3, want: 'NAND',
-      intro: 'Il cartello LIBERO si spegne solo quando tutti e due i posti sono pieni. Metti il pezzo giusto e collauda.',
+      intro: 'Il cartello LIBERO si spegne solo quando tutti e due i posti sono pieni. Metti il pezzo giusto e prova tutto.',
       leverNames: [['auto nel', 'posto 1'], ['auto nel', 'posto 2']], object: 'park', lampName: 'parcheggio',
       hint: 'Con zero auto il cartello è già acceso. Quale scatola con due ingressi parte accesa?',
     },
@@ -201,12 +208,12 @@ export const LEVELS: Level[] = [
     intro: 'Che pezzo c’è qui dentro? Muovi le leve, poi tocca il pezzo giusto.',
   },
   {
-    id: 'oggetti', kind: 'build', title: 'Manca un pezzo', starRound: [0, 1, 2, 3],
-    stars: ['La porta automatica', 'Le cinture', 'L’irrigatore', 'Il trenino'],
+    id: 'oggetti', kind: 'build', title: 'Manca un pezzo', starRound: [0, 1, 2, 3, 0],
+    stars: ['La porta automatica', 'Le cinture', 'L’irrigatore', 'Il trenino', 'Quattro al primo colpo'],
     rounds: [
       {
         ...oneSlot(2), star: 0, want: 'OR',
-        intro: 'La porta si apre se arriva qualcuno, da fuori o da dentro. Metti il pezzo che manca e collauda.',
+        intro: 'La porta si apre se arriva qualcuno, da fuori o da dentro. Metti il pezzo che manca e prova tutto.',
         leverNames: [['qualcuno', 'fuori'], ['qualcuno', 'dentro']], object: 'door', lampName: 'porta',
         hint: 'Deve restare chiusa in un caso solo: quando non c’è nessuno.',
       },
@@ -231,19 +238,59 @@ export const LEVELS: Level[] = [
     ],
   },
   {
-    id: 'travestito', kind: 'build', title: 'Smonta e rimonta: il travestimento', starRound: [0, 0, 1, 2],
+    id: 'diodo', kind: 'explore', gate: 'DIODO', title: 'Strada a senso unico', stars: [...EXPLORE_STARS, 'Il citofono'],
+    intro: 'Sulla strada c’è un pezzo con una freccia. Alza la leva A, poi tocca il pezzo: si gira!',
+    full: 'Quaderno pieno! La lampada si accende in un caso solo.',
+    named: 'Questo pezzo si chiama DIODO.',
+    ask: { text: 'La leva è su. Da che parte deve guardare la freccia per accendere la lampada? Tocca la prova giusta.', rows: [[1, 0], [1, 1]] },
+    found: 'È una strada a senso unico: la corrente va solo dove guarda la freccia. Il diodo adesso è tuo!',
+    use: {
+      ...INTERCOM, title: 'Il citofono', star: 3, plain: true, tray: ['DIODO'],
+      intro: 'Ogni pulsante ha la sua lucina, così si sa chi suona. Ma si accendono sempre tutte e due! Aggiusta i fili con i diodi e prova tutto.',
+      parts: [['FILO', 0.5, 0.33], ['FILO', 0.5, 0.67]],
+      wires: [['A', 'L1'], ['A', 'p1:0'], ['p1', 'L'], ['B', 'p2:0'], ['p2', 'L'], ['B', 'L2']],
+      lamps: [
+        { id: 'L1', kind: 'ledA', name: 'luce A', want: [0, 0, 1, 1], at: 0.145, size: 0.66 },
+        { id: 'L', kind: 'bell', name: 'campanello', head: 'suona', want: [0, 1, 1, 1], at: 0.47, size: 0.72 },
+        { id: 'L2', kind: 'ledB', name: 'luce B', want: [0, 1, 0, 1], at: 0.83, size: 0.66 },
+      ],
+      done: 'Funziona! I diodi lasciano andare la corrente al campanello, ma non la lasciano tornare indietro.',
+      hint: 'Dal campanello la corrente torna indietro fino all’altra lucina. Metti un diodo al posto di ogni filo. Se la freccia guarda dalla parte sbagliata, toccalo.',
+    },
+  },
+  {
+    id: 'led', kind: 'build', title: 'Il diodo che fa luce', piece: 'LED', starRound: [0, 1],
+    stars: ['Le luci dell’albero', 'Due lavori in uno'],
+    rounds: [
+      {
+        title: 'Le luci dell’albero', levers: 1, star: 0, plain: true, want: [0, 1],
+        intro: 'Un LED è un diodo che fa luce. Qui ce ne sono tre in fila, ma uno è girato al contrario. Alza la leva, trovalo e toccalo.',
+        parts: [['LED', 0, 0.12], ['LED', 0.5, 0.5, true], ['LED', 1, 0.88]],
+        wires: [['A', 'p1:0'], ['p1', 'p2:0'], ['p2', 'p3:0'], ['p3', 'L']], object: 'tree', lampName: 'albero',
+        done: 'Tutto acceso! In fila ne basta uno al contrario, e si spengono tutti.',
+        hint: 'Alza la leva e segui il filo acceso: dove si ferma la corrente?',
+      },
+      {
+        ...INTERCOM, title: 'Due lavori in uno', star: 1, plain: true, editable: true, want: 'OR',
+        intro: 'Rifai il citofono con due pezzi soli: ogni pulsante va al suo LED, e i LED al campanello. Tira i fili da un morsetto rotondo a un altro.',
+        parts: [['LED', 0.5, 0.14], ['LED', 0.5, 0.86, true]], wires: [], object: 'bell', lampName: 'campanello',
+        done: 'Ogni LED fa due lavori: ti dice chi ha suonato e non lascia tornare indietro la corrente.',
+        hint: 'Al campanello possono arrivare due fili. Se un pulsante non lo fa suonare, guarda la freccia del suo LED. Per togliere un filo toccalo, poi tocca la ×.',
+      },
+    ],
+  },
+  {
+    id: 'travestito', kind: 'build', title: 'Il travestimento', starRound: [0, 0, 1, 2],
     stars: ['Prova la macchina', 'Scopri il trucco', 'Rimontala', 'Scopri il doppio contrario'],
     rounds: [
       {
         intro: 'Questa macchina funziona già. Muovi la leva e guarda che cosa succede ai fili.',
         levers: 1, starFull: 0, star: 1,
         parts: [['NAND', 0.5, 0.5]], wires: [['A', 'p1:0'], ['A', 'p1:1'], ['p1', 'L']],
-        badges: { 'p1:0': 'C', 'p1:1': 'D' },
-        badgeColumns: [{ name: 'C', source: 'A' }, { name: 'D', source: 'A' }],
         trick: 'Trucco scoperto! Se unisci i due ingressi, un NAND si traveste da NOT.',
         quiz: [
           {
-            do: 'both', text: 'Prova ad accendere il filo C e a tenere spento il filo D.',
+            do: 'both', text: 'Nel NAND entrano due fili. Muovi la leva e prova ad accenderne uno solo.',
             right: 'Non si può! Partono tutti e due dalla stessa leva.',
           },
           {
@@ -253,12 +300,12 @@ export const LEVELS: Level[] = [
         ],
       },
       {
-        intro: 'Ho staccato tutti i fili. Rimonta il travestimento: il NAND deve fare come un NOT.',
+        intro: 'I fili sono staccati, e il NAND deve tornare a fare come un NOT. Tira un filo da un morsetto rotondo a un altro, poi prova tutto.',
         levers: 1, editable: true, star: 2, parts: [['NAND', 0.5, 0.5]], wires: [], want: 'NOT',
-        hint: 'Il NAND ha due ingressi e tu hai una leva sola. Quanti fili possono partire dallo stesso morsetto?',
+        hint: 'Il NAND ha due ingressi e tu hai una leva sola. Dallo stesso morsetto possono partire più fili. Se vuoi togliere un filo, toccalo e poi tocca la ×.',
       },
       {
-        title: 'Smonta: il doppio contrario',
+        title: 'Il doppio contrario',
         intro: 'Dopo il primo NAND ce n’è un altro, travestito da NOT. Prova tutte le leve.',
         levers: 2, star: 3, parts: [['NAND', 0, 0.28], ['NAND', 1, 0.6]],
         wires: [['A', 'p1:0'], ['B', 'p1:1'], ['p1', 'p2:0'], ['p1', 'p2:1'], ['p2', 'L']],
@@ -287,21 +334,21 @@ export const LEVELS: Level[] = [
     stars: ['Un AND fatto di NAND', 'Un OR fatto di NAND'],
     rounds: [
       {
-        intro: 'Con due NAND puoi costruire un AND. Il primo è già collegato alle leve: collega l’altro e collauda.',
+        intro: 'Con due NAND puoi costruire un AND. Il primo è già collegato alle leve: collega l’altro e prova tutto.',
         levers: 2, editable: true, star: 0, parts: [['NAND', 0, 0.28], ['NAND', 1, 0.6]], wires: [['A', 'p1:0'], ['B', 'p1:1']], want: 'AND',
         done: 'Funziona! Nel quaderno guarda il filo di mezzo e l’ultima colonna: sono opposti.',
         hint: 'Il primo NAND dà il contrario di quello che vuoi. Nella pagina «Trucchi» c’è un modo per rovesciare un filo.',
       },
       {
-        intro: 'Questa è tosta: tre NAND che insieme fanno un OR. Collegali e collauda.',
-        levers: 2, editable: true, star: 1, parts: [['NAND', 0, 0.1], ['NAND', 0, 0.9], ['NAND', 1, 0.5]], wires: [], want: 'OR',
+        intro: 'Questa è tosta: tre NAND che insieme fanno un OR. Il primo è già collegato alla leva A: collega gli altri e prova tutto.',
+        levers: 2, editable: true, star: 1, parts: [['NAND', 0, 0.1], ['NAND', 0, 0.9], ['NAND', 1, 0.5]], wires: [['A', 'p1:0'], ['A', 'p1:1']], want: 'OR',
         done: 'Trucco scoperto! Nel quaderno, i fili C e D sono A e B rovesciati.',
         hint: 'Il NAND si accende quando almeno un ingresso è spento. E se prima rovesci A e B?',
       },
     ],
   },
   {
-    id: 'scale', kind: 'build', title: 'Smonta e rimonta: la luce delle scale', starRound: [0, 0, 1],
+    id: 'scale', kind: 'build', title: 'La luce delle scale', starRound: [0, 0, 1],
     stars: ['Prova la macchina', 'Scopri il trucco', 'Rimontala'],
     rounds: [
       {
@@ -330,7 +377,7 @@ export const LEVELS: Level[] = [
       },
       {
         ...STAIRS,
-        intro: 'Si sono staccati tutti i fili! Rimonta la luce delle scale e collauda.',
+        intro: 'Si sono staccati tutti i fili! Rimonta la luce delle scale e prova tutto.',
         editable: true, star: 2, parts: [['OR', 0, 0.1], ['NAND', 0, 0.9], ['AND', 1, 0.5]], wires: [], want: [0, 1, 1, 0],
         hint: 'Ogni leva serve a due pezzi. Poi l’AND mette insieme le due risposte.',
       },
@@ -349,7 +396,7 @@ export const LEVELS: Level[] = [
       },
       {
         ...STAIRS, title: 'La luce delle scale fa i capricci',
-        intro: 'Con certe leve funziona, con altre no. Qual è il pezzo rotto? Mettilo alle strette, poi toccalo.',
+        intro: 'Con certe leve funziona, con altre no. Muovi le leve finché vedi un pezzo che sbaglia, poi toccalo.',
         star: 1, want: [0, 1, 1, 0], parts: [['OR', 0, 0.1], ['NAND', 0, 0.9], ['AND', 1, 0.5]],
         wires: [['A', 'p1:0'], ['B', 'p1:1'], ['A', 'p2:0'], ['B', 'p2:1'], ['p1', 'p3:0'], ['p2', 'p3:1'], ['p3', 'L']],
         probes: ['p1', 'p2'], faults: [[0, 1], [1, 1], [0, 0], [1, 0]],
@@ -361,13 +408,13 @@ export const LEVELS: Level[] = [
         levers: 2, star: 2, want: 'OR', parts: [['NAND', 0, 0.1], ['NAND', 0, 0.9], ['NAND', 1, 0.5]],
         wires: [['A', 'p1:0'], ['A', 'p1:1'], ['B', 'p2:0'], ['B', 'p2:1'], ['p1', 'p3:0'], ['p2', 'p3:1'], ['p3', 'L']],
         probes: ['p1', 'p2'], faults: [[0, 1], [1, 1], [2, 1], [0, 0], [1, 0]],
-        hint: 'I primi due sono travestiti da NOT: devono fare il contrario della loro leva. Lo fanno sempre?',
+        hint: 'I primi due sono travestiti da NOT: devono fare il contrario della loro leva. Se lo fanno sempre, guarda il terzo: si spegne solo con due 1.',
       },
     ],
   },
   {
-    id: 'inventa', kind: 'build', title: 'Inventa la macchina', starRound: [0, 1, 2],
-    stars: ['L’antifurto', 'La gattaiola', 'Le due uguali'],
+    id: 'inventa', kind: 'build', title: 'Inventa la macchina', starRound: [0, 1],
+    stars: ['L’antifurto', 'La gattaiola'],
     rounds: [
       {
         title: 'L’antifurto', levers: 2, loose: true, editable: true, star: 0, want: [0, 0, 1, 0], parts: [], wires: [], tray: ['AND', 'OR', 'NOT'],
@@ -383,12 +430,6 @@ export const LEVELS: Level[] = [
         done: 'Funziona! Il gatto passa se ha il collarino, oppure se non è notte.',
         hint: 'Resta chiusa in un caso solo: di notte, senza collarino. Anche l’OR sta spento in un caso solo. Quale leva va rovesciata?',
       },
-      {
-        title: 'Le due uguali', levers: 2, loose: true, editable: true, star: 2, want: [1, 0, 0, 1], parts: [], wires: [], tray: ['AND', 'OR', 'NOT', 'NAND'],
-        intro: 'Sfida! La lampada si accende quando le due leve sono uguali, tutte su o tutte giù. Scegli i pezzi e collegali.',
-        done: 'Ce l’hai fatta! È la luce delle scale rovesciata: si accende quando le leve sono uguali.',
-        hint: 'La luce delle scale fa proprio il contrario: la trovi nella pagina «Trucchi». Come si rovescia una macchina intera?',
-      },
     ],
   },
   {
@@ -399,55 +440,28 @@ export const LEVELS: Level[] = [
       hint: 'Deve accendersi in un caso solo: tutte e due le leve su. Quale pezzo fa così?',
       done: 'Giusto! Due leve su, e si accende la lampada che vale 2.',
     },
-    intro: 'Ora collega la lampada che vale 1: si accende con una leva sola su. Questa macchina la conosci già!',
+    intro: 'Questa macchina la conosci già! Collega la lampada che vale 1: si accende con una leva sola su.',
     hint: 'È la luce delle scale! Nella pagina «Trucchi» del quaderno vedi come è fatta.',
     again: 'Uno più uno fa due! Prova a rifarla con 4 pezzi, oppure solo con i NAND.',
   },
   {
-    id: 'diodo', kind: 'explore', gate: 'DIODO', title: 'Strada a senso unico', stars: [...EXPLORE_STARS, 'Il citofono'],
-    intro: 'Sulla strada c’è un pezzo con una freccia. Alza la leva A, poi tocca il pezzo: si gira!',
-    full: 'Quaderno pieno! La lampada si accende in un caso solo.',
-    named: 'Questo pezzo si chiama DIODO. È una strada a senso unico: la corrente va solo dove guarda la freccia.',
-    use: {
-      ...INTERCOM, title: 'Il citofono', star: 3, plain: true, tray: ['DIODO'],
-      intro: 'Ogni pulsante ha la sua lucina, così si sa chi suona. Ma si accendono sempre tutte e due! Aggiusta i fili con i diodi e collauda.',
-      parts: [['FILO', 0.5, 0.33], ['FILO', 0.5, 0.67]],
-      wires: [['A', 'L1'], ['A', 'p1:0'], ['p1', 'L'], ['B', 'p2:0'], ['p2', 'L'], ['B', 'L2']],
-      lamps: [
-        { id: 'L1', kind: 'ledA', name: 'luce A', want: [0, 0, 1, 1], at: 0.145, size: 0.66 },
-        { id: 'L', kind: 'bell', name: 'campanello', head: 'suona', want: [0, 1, 1, 1], at: 0.47, size: 0.72 },
-        { id: 'L2', kind: 'ledB', name: 'luce B', want: [0, 1, 0, 1], at: 0.83, size: 0.66 },
-      ],
-      done: 'Funziona! I diodi lasciano andare la corrente al campanello, ma non la lasciano tornare indietro.',
-      hint: 'Dal campanello la corrente torna indietro fino all’altra lucina. Metti un diodo al posto di ogni filo. Se la freccia guarda dalla parte sbagliata, toccalo.',
-    },
-  },
-  {
-    id: 'led', kind: 'build', title: 'Il diodo che fa luce', piece: 'LED', starRound: [0, 1],
-    stars: ['Le luci dell’albero', 'Due lavori in uno'],
+    id: 'uguali', kind: 'build', title: 'Le due uguali', starRound: [0], stars: ['Le due uguali'],
     rounds: [
       {
-        title: 'Le luci dell’albero', levers: 1, star: 0, plain: true, want: [0, 1],
-        intro: 'Un LED è un diodo che fa luce. Qui ce ne sono tre in fila, ma uno è girato al contrario. Alza la leva, trovalo e toccalo.',
-        parts: [['LED', 0, 0.12], ['LED', 0.5, 0.5, true], ['LED', 1, 0.88]],
-        wires: [['A', 'p1:0'], ['p1', 'p2:0'], ['p2', 'p3:0'], ['p3', 'L']], object: 'tree', lampName: 'albero',
-        done: 'Tutto acceso! In fila ne basta uno al contrario, e si spengono tutti.',
-        hint: 'Alza la leva e segui il filo acceso: dove si ferma la corrente?',
-      },
-      {
-        ...INTERCOM, title: 'Due lavori in uno', star: 1, plain: true, editable: true, want: 'OR',
-        intro: 'Rifai il citofono con due pezzi soli: collega ogni pulsante al suo LED, e i LED al campanello.',
-        parts: [['LED', 0.5, 0.14], ['LED', 0.5, 0.86, true]], wires: [], object: 'bell', lampName: 'campanello',
-        done: 'Ogni LED fa due lavori: ti dice chi ha suonato e non lascia tornare indietro la corrente.',
-        hint: 'Al campanello possono arrivare due fili. Se un pulsante non lo fa suonare, guarda la freccia del suo LED.',
+        levers: 2, loose: true, editable: true, star: 0, want: [1, 0, 0, 1], parts: [], wires: [], tray: ['AND', 'OR', 'NOT', 'NAND'],
+        intro: 'Sfida! La lampada si accende quando le due leve sono uguali, tutte su o tutte giù. Scegli i pezzi e collegali.',
+        done: 'Ce l’hai fatta! È la luce delle scale rovesciata: si accende quando le leve sono uguali.',
+        hint: 'La luce delle scale fa proprio il contrario: la trovi nella pagina «Trucchi». Come si rovescia una macchina intera?',
       },
     ],
   },
   {
     id: 'transistor', kind: 'explore', gate: 'NPN', title: 'Il ponte senza mani', stars: [...EXPLORE_STARS, 'La ventola'],
     intro: 'Il secondo ponte non ha la manopola: nessuno può toccarlo. Prova le due leve e scopri chi lo muove.',
-    full: 'Quaderno pieno! La leva B manda una corrente piccola, e il ponte si chiude da solo.',
-    named: 'Questo pezzo si chiama TRANSISTOR. È un ponte mosso dalla corrente, senza mani.',
+    full: 'Quaderno pieno! Il secondo ponte si muove davvero senza mani.',
+    named: 'Questo pezzo si chiama TRANSISTOR.',
+    ask: { text: 'Lascia stare la lampada e pensa solo al ponte senza mani. Tocca tutte le prove in cui si unisce.', bridge: true },
+    found: 'Le hai trovate tutte: la leva B manda una corrente piccola, e il ponte si unisce. Il transistor adesso è tuo!',
     use: {
       title: 'La ventola', star: 3, levers: 1, battery: true, weak: true, editable: true, want: [0, 1], parts: [['NPN', 0.5, 0.5]], wires: [],
       intro: 'Quando fa caldo il termometro manda una corrente piccola: da sola non muove la ventola. Usa la pila e il transistor.',
@@ -484,14 +498,14 @@ export const LEVELS: Level[] = [
         intro: 'Si accende quando non c’è il sole. C’è un transistor nuovo, con la pallina bianca: provali tutti e due.',
         parts: [[null, 0.5, 0.5]], wires: [['P', 'p1:0'], ['A', 'p1:1'], ['p1', 'L']],
         leverNames: [['c’è il sole']], object: 'lamppost', lampName: 'lampione',
-        done: 'La corrente apre il ponte invece di chiuderlo. Con un transistor dispettoso hai fatto un NOT!',
-        hint: 'La pallina bianca vuol dire «al contrario». Quale ponte resta chiuso quando al comando non arriva niente?',
+        done: 'Qui la corrente stacca il ponte invece di unirlo. Con un transistor dispettoso hai fatto un NOT!',
+        hint: 'La pallina bianca vuol dire «al contrario». Quale ponte resta unito quando al comando non arriva niente?',
       },
       {
         ...twoRoads('PNP', 'PNP'), title: 'Dentro la scatola NAND', levers: 2, star: 1, inside: 'NAND', want: 'NAND',
         intro: 'La scatola NAND ha due transistor dispettosi. Collegali: somiglia a una scatola che hai già aperto.',
         done: 'Un NAND fatto di transistor! E con i NAND hai già costruito un AND e un OR. Adesso sai di che cosa sono fatti.',
-        hint: 'Servono due strade, come nell’OR. Ogni ponte si apre quando la sua leva è su.',
+        hint: 'Servono due strade, come nell’OR. Ogni ponte si stacca quando la sua leva è su.',
       },
       {
         ...twoRoads('NPN', 'PNP'), title: 'Il semaforo', levers: 1, star: 2,
@@ -501,8 +515,8 @@ export const LEVELS: Level[] = [
           { id: 'L1', kind: 'green', name: 'verde', want: [0, 1], at: 0.25, size: 0.95 },
           { id: 'L2', kind: 'red', name: 'rosso', want: [1, 0], at: 0.72, size: 0.95 },
         ],
-        done: 'Quando un ponte si chiude, l’altro si apre. Nei computer i transistor lavorano proprio così, in coppia.',
-        hint: 'La stessa leva può comandare tutti e due i transistor. Quale ponte è chiuso quando la leva è giù?',
+        done: 'Quando un ponte si unisce, l’altro si stacca. Nei computer i transistor lavorano proprio così, in coppia.',
+        hint: 'La stessa leva può comandare tutti e due i transistor. Quale ponte è unito quando la leva è giù?',
       },
     ],
   },
@@ -511,10 +525,11 @@ export const LEVELS: Level[] = [
 /** I capitoli della mappa: il primo livello e quello dopo l'ultimo. */
 export const CHAPTERS = [
   { name: 'Scopri i pezzi', from: 0, to: 5 },
-  { name: 'Fai il detective', from: 5, to: 6 },
-  { name: 'Completa e smonta', from: 6, to: 10 },
-  { name: 'Ripara e costruisci', from: 10, to: 13 },
-  { name: 'Dentro le scatole', from: 13, to: 18 },
+  { name: 'Fai il detective', from: 5, to: 7 },
+  { name: 'A senso unico', from: 7, to: 9 },
+  { name: 'Smonta e rimonta', from: 9, to: 12 },
+  { name: 'Ripara e costruisci', from: 12, to: 16 },
+  { name: 'Dentro le scatole', from: 16, to: 19 },
 ];
 
 export interface Trick {
@@ -528,6 +543,10 @@ export interface Trick {
 }
 
 export const TRICKS: Trick[] = [
+  {
+    name: 'Il diodo tra due fili', text: 'Quando due fili si incontrano, un diodo su ciascuno non lascia tornare indietro la corrente.', level: 'diodo', star: 3,
+    parts: [['DIODO', 150, 30], ['DIODO', 150, 92]], wires: [['A', 0, 0], ['B', 1, 0], [0, 'L'], [1, 'L']],
+  },
   {
     name: 'Il travestimento', text: 'Unisci i due ingressi: il NAND diventa un NOT.', level: 'travestito', star: 1,
     parts: [['NAND', 150, 60]], wires: [['A', 0, 0], ['A', 0, 1], [0, 'L']],
@@ -547,19 +566,15 @@ export const TRICKS: Trick[] = [
     wires: [['A', 0, 0], ['B', 0, 1], ['A', 1, 0], ['B', 1, 1], [0, 2, 0], [1, 2, 1], [2, 'L']],
   },
   {
-    name: 'Il diodo tra due fili', text: 'Quando due fili si incontrano, un diodo su ciascuno non lascia tornare indietro la corrente.', level: 'diodo', star: 3,
-    parts: [['DIODO', 150, 30], ['DIODO', 150, 92]], wires: [['A', 0, 0], ['B', 1, 0], [0, 'L'], [1, 'L']],
-  },
-  {
-    name: 'Dentro un AND', text: 'Due transistor in fila: la corrente passa solo se tutti e due i ponti sono chiusi.', level: 'dentro', star: 0,
+    name: 'Dentro un AND', text: 'Due transistor in fila: la corrente passa solo se i ponti sono uniti tutti e due.', level: 'dentro', star: 0,
     parts: [['NPN', 110, 46], ['NPN', 214, 46]], wires: [['P', 0, 0], ['A', 0, 1], [0, 1, 0], ['B', 1, 1], [1, 'L']],
   },
   {
-    name: 'Dentro un OR', text: 'Due transistor affiancati: alla corrente basta un ponte chiuso.', level: 'dentro', star: 1,
+    name: 'Dentro un OR', text: 'Due transistor affiancati: alla corrente basta un ponte unito.', level: 'dentro', star: 1,
     parts: [['NPN', 160, 32], ['NPN', 160, 90]], wires: [['P', 0, 0], ['P', 1, 0], ['A', 0, 1], ['B', 1, 1], [0, 'L'], [1, 'L']],
   },
   {
-    name: 'Dentro un NAND', text: 'Come l’OR, ma con i transistor dispettosi: si spegne solo quando si aprono tutti e due.', level: 'dispettoso', star: 1,
+    name: 'Dentro un NAND', text: 'Come l’OR, ma con i transistor dispettosi: si spegne solo quando si staccano tutti e due.', level: 'dispettoso', star: 1,
     parts: [['PNP', 160, 32], ['PNP', 160, 90]], wires: [['P', 0, 0], ['P', 1, 0], ['A', 0, 1], ['B', 1, 1], [0, 'L'], [1, 'L']],
   },
 ];

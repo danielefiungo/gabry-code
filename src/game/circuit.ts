@@ -17,9 +17,9 @@ export const GATES: Record<Gate, { inputs: 1 | 2; f: (a: Bit, b: Bit) => Bit; me
 /** name è la scritta sotto il disegno, where dice dove si incontra nella vita di tutti i giorni. */
 export const COMPS: Record<Comp, { inputs: 1 | 2; name: string; meaning: string; where: string }> = {
   DIODO: { inputs: 1, name: 'diodo', meaning: 'la corrente va solo dove guarda la freccia', where: 'Lo trovi nei caricabatterie.' },
-  LED: { inputs: 1, name: 'LED', meaning: 'un diodo che fa luce', where: 'Lo trovi nei semafori e nelle torce.' },
-  NPN: { inputs: 2, name: 'transistor', meaning: 'la corrente chiude il ponte', where: 'In un telefono ce ne sono miliardi.' },
-  PNP: { inputs: 2, name: 'transistor dispettoso', meaning: 'la corrente apre il ponte', where: 'Nei computer lavora in coppia con l’altro.' },
+  LED: { inputs: 1, name: 'LED', meaning: 'un diodo che fa luce', where: 'Lo trovi nei semafori e nelle torce. Quello vero vuole vicino una resistenza.' },
+  NPN: { inputs: 2, name: 'transistor', meaning: 'la corrente unisce il ponte', where: 'In un telefono ce ne sono miliardi.' },
+  PNP: { inputs: 2, name: 'transistor dispettoso', meaning: 'la corrente stacca il ponte', where: 'Nei computer lavora in coppia con l’altro.' },
   FILO: { inputs: 1, name: 'filo', meaning: 'la corrente va e torna', where: '' },
 };
 export const isGate = (t: Piece | null | undefined): t is Gate => !!t && t in GATES;

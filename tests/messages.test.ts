@@ -33,7 +33,7 @@ describe('obiettivo e risposta', () => {
       const texts = [
         ...rounds.flatMap((r) => [r.intro, r.done ?? '', r.trick ?? '', ...(r.quiz ?? []).flatMap((q) => [q.text, q.right, q.wrong ?? ''])]),
         ...(l.kind === 'free' ? [l.intro, l.again, l.first.intro, l.first.done] : [l.kind === 'build' ? '' : l.intro]),
-        ...(l.kind === 'explore' ? [l.full, l.named ?? ''] : []),
+        ...(l.kind === 'explore' ? [l.full, l.named ?? '', l.found, l.ask?.text ?? ''] : []),
       ];
       for (const t of texts) expect(t.trim().endsWith('?'), t).toBe(false);
     }
@@ -42,21 +42,21 @@ describe('obiettivo e risposta', () => {
     const g = game();
     at(g, 'and');
     fillAll(g);
-    expect(g.bubble).toMatchObject({ tone: 'good', move: 'Ora chiudi la scatola.' });
+    expect(g.bubble).toMatchObject({ tone: 'good', move: 'Ora chiudi i ponti in una scatola.' });
     at(g, 'dentro');
     wire(g, 'A>p1:1 B>p2:1');
     g.act('test');
     await tick();
     expect(g.bubble!.move).toBe('Vai avanti, oppure chiudi la scatola e riprovala.');
   });
-  it('la risposta su una luce in basso si mette in alto', async () => {
+  it('la risposta su una luce in alto si mette in basso', async () => {
     const g = game();
     at(g, 'diodo', 1);
-    g.place('DIODO', { x: 0.5, y: 0.33 }); // resta il filo da B: la corrente torna a «luce B»
-    g.tapPart('p1');
+    g.place('DIODO', { x: 0.5, y: 0.67 }); // resta il filo da A: la corrente torna a «luce A»
+    g.tapPart('p2');
     g.act('test');
     await tick();
-    expect([g.bubble!.text.includes('luce B'), g.bubble!.up]).toEqual([true, true]);
+    expect([g.bubble!.text.includes('luce A'), g.bubble!.low]).toEqual([true, true]);
   });
 });
 
@@ -73,8 +73,6 @@ describe('a chi tocca', () => {
     g.flip(1);
     expect(kind(g)).toBe('action close');
     g.act('close');
-    expect(kind(g)).toBe('action ask');
-    g.act('ask');
     expect(kind(g)).toBe('cards');
   });
   it('con il diodo indica anche il pezzo da girare', () => {

@@ -6,7 +6,7 @@ import type { Bit, Gate } from '../game/circuit';
 export const C = {
   ink: '#2a1a12', wood: '#e9bd7c', woodDark: '#b37a3f', board: '#17616a', deep: '#0c3a3f',
   coral: '#f0643f', sky: '#5cbbee', pink: '#f59ab8', white: '#fbf5ea', ivory: '#cbc7ba', on: '#ffd52e', off: '#0a2b2f', unknown: '#5b9da2',
-  leverA: '#b394ea', leverB: '#86d6a0', brass: '#d9a441', dusk: '#3d2449', steel: '#c3cfcf',
+  leverA: '#b394ea', leverB: '#86d6a0', brass: '#d9a441', table: '#84532f', steel: '#c3cfcf',
 };
 export const GATE_COLOR: Record<Gate, string> = { AND: C.coral, OR: C.sky, NOT: C.pink, NAND: C.coral };
 
@@ -54,8 +54,8 @@ export const signal = (v: Bit | null) => (v === null ? mat(C.unknown, { rough: 0
 
 const texts = new Map<string, THREE.CanvasTexture>();
 /** Etichetta di testo come texture trasparente. */
-export function textTexture(text: string, color = C.ink, weight = 800, w = 256, h = 128, size = 88) {
-  const k = [text, color, weight, w, h, size].join('|');
+export function textTexture(text: string, color = C.ink, weight = 800, w = 256, h = 128, size = 88, plate = '') {
+  const k = [text, color, weight, w, h, size, plate].join('|');
   let t = texts.get(k);
   if (!t) {
     const c = document.createElement('canvas');
@@ -66,6 +66,14 @@ export function textTexture(text: string, color = C.ink, weight = 800, w = 256, 
     const lines = text.split('\n');
     const fit = Math.min(1, (w - 12) / Math.max(...lines.map((l) => g.measureText(l).width)));
     g.font = `${weight} ${size * fit}px Lexend, Verdana, sans-serif`;
+    if (plate) {
+      // una targhetta: la scritta non si confonde con i fori
+      const pw = Math.min(w - 4, Math.max(...lines.map((l) => g.measureText(l).width)) + size * fit * 0.7), ph = Math.min(h - 4, (lines.length * 1.15 + 0.3) * size * fit);
+      g.fillStyle = plate;
+      g.beginPath();
+      g.roundRect((w - pw) / 2, (h - ph) / 2, pw, ph, 14);
+      g.fill();
+    }
     g.fillStyle = color;
     g.textAlign = 'center';
     g.textBaseline = 'middle';
@@ -79,7 +87,7 @@ export function textTexture(text: string, color = C.ink, weight = 800, w = 256, 
 }
 export class Label extends THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial> {
   private key = '';
-  constructor(private w: number, private h: number, private size = 88, private weight = 800) {
+  constructor(private w: number, private h: number, private size = 88, private weight = 800, private plate = '') {
     super(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ transparent: true, toneMapped: false, depthWrite: false }));
     this.visible = false;
   }
@@ -87,7 +95,7 @@ export class Label extends THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMateri
     if (this.key === t + color) return this;
     this.key = t + color;
     const r = 128;
-    this.material.map = textTexture(t, color, this.weight, Math.round((r * this.w) / this.h), r, this.size);
+    this.material.map = textTexture(t, color, this.weight, Math.round((r * this.w) / this.h), r, this.size, this.plate);
     this.material.needsUpdate = true;
     this.visible = !!t;
     return this;
@@ -142,10 +150,10 @@ export function gateShape(t: Gate) {
 }
 
 /** Corpo di un pezzo: forma smussata, scritta e pallina del contrario. */
-export function gateBody(t: Gate) {
+export function gateBody(t: Gate, bench = false) {
   const g = new THREE.Group();
   const geo = new THREE.ExtrudeGeometry(gateShape(t), { depth: 0.36, bevelEnabled: true, bevelSize: 0.07, bevelThickness: 0.09, bevelSegments: 4, curveSegments: 24 });
-  g.add(mesh(geo, mat(GATE_COLOR[t], { rough: 0.38 }), 0, 0, 0.12));
+  g.add(mesh(geo, bench && GATE_COLOR[t] === C.coral ? mat('#e2431c', { rough: 0.75 }) : mat(GATE_COLOR[t], { rough: 0.38 }), 0, 0, 0.12)); // la luce del banco schiarisce il corallo
   const l = new Label(t === 'NOT' ? 0.72 : 1.06, 0.4, 100).text(t);
   l.position.set({ AND: -0.12, OR: -0.1, NOT: -0.36, NAND: -0.24 }[t], 0, 0.585);
   g.add(l);
@@ -244,6 +252,42 @@ export const holesTexture = (base: string, hole: string, lip: string, n = 1) =>
       g.fillRect(i * 64 + 19, 20, 26, 28);
       g.fillStyle = hole;
       g.fillRect(i * 64 + 21, 20, 22, 23);
+    }
+  });
+/** Le assi del tavolo: venature lungo le assi, poco contrasto, sempre uguali. Copre 16 × 16 unità della scena. */
+export const planksTexture = (base: string) =>
+  canvasTexture(1024, 1024, (g) => {
+    let seed = 7;
+    const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const N = 6, h = 1024 / N;
+    g.fillStyle = base;
+    g.fillRect(0, 0, 1024, 1024);
+    for (let n = 0; n < N; n++) {
+      const y = n * h, cut = rnd() * 1024;
+      g.save();
+      g.beginPath();
+      g.rect(0, y, 1024, h);
+      g.clip();
+      // ogni asse ha il suo tono, prima e dopo la giunta
+      for (const [x, w] of [[0, cut], [cut, 1024 - cut]]) {
+        g.fillStyle = rnd() < 0.5 ? `rgba(255,214,160,${rnd() * 0.13})` : `rgba(50,18,0,${rnd() * 0.15})`;
+        g.fillRect(x, y, w, h);
+      }
+      for (let i = 0; i < 34; i++) {
+        const at = y + rnd() * h, a = 2 + rnd() * 5, f = 1 + Math.floor(rnd() * 2), t = rnd() * 7;
+        g.strokeStyle = rnd() < 0.66 ? `rgba(58,24,4,${0.05 + rnd() * 0.12})` : `rgba(255,220,170,${0.04 + rnd() * 0.07})`;
+        g.lineWidth = 1 + rnd() * 3;
+        g.beginPath();
+        // onde intere: ai bordi la texture si ripete senza scalini
+        for (let x = -8; x <= 1032; x += 16) g.lineTo(x, at + Math.sin((x / 1024) * Math.PI * 2 * f + t) * a);
+        g.stroke();
+      }
+      g.restore();
+      g.fillStyle = 'rgba(40,16,2,.5)';
+      g.fillRect(0, y, 1024, 3);
+      g.fillRect(cut, y, 3, h);
+      g.fillStyle = 'rgba(255,220,170,.14)';
+      g.fillRect(0, y + 3, 1024, 2);
     }
   });
 export const glowTexture = (core = '255,226,130', rim = '255,205,80') =>

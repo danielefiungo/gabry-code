@@ -1,11 +1,11 @@
 <script lang="ts">
   import { type Card } from '../game/game.svelte';
-  let { card, arrow = false }: { card: Card; arrow?: boolean } = $props();
+  let { card, arrow = false, bridge = false }: { card: Card; arrow?: boolean; bridge?: boolean } = $props();
   const COLORS = ['#b394ea', '#86d6a0'];
   const at = (i: number) => (card.levers.length === 1 ? 42 : 22 + i * 40);
 </script>
 
-<!-- le leve viste di fronte, oppure la pallina di un filo; a destra la lampada, che si accende quando la prova è fatta -->
+<!-- le leve viste di fronte, oppure la pallina di un filo; a destra la lampada (o il ponte, se si parla di lui), che risponde quando la prova è fatta -->
 <svg viewBox="0 0 132 62" aria-hidden="true">
   {#if card.wire !== undefined}
     <path d="M6 31H78" stroke={card.wire ? '#e0a800' : '#0a2b2f'} stroke-width="8" stroke-linecap="round" />
@@ -28,12 +28,21 @@
       </g>
     {/if}
   {/if}
+  {#if bridge}
+    <g transform="translate(108 36)" stroke="#2a1a12" stroke-linecap="round">
+      <path d="M-15 0L{card.out === 0 ? '6 -22' : '15 0'}" stroke-width="10" stroke-dasharray={card.out === null ? '1 11' : undefined} />
+      {#if card.out !== null}<path d="M-15 0L{card.out ? '15 0' : '6 -22'}" stroke={card.out ? '#ffd52e' : '#e98a5b'} stroke-width="5" />{/if}
+      <circle cx="-15" r="6" fill="#c3cfcf" stroke-width="2.5" /><circle cx="15" r="6" fill="#c3cfcf" stroke-width="2.5" />
+      {#if card.out === null}<text y="-18" class="s" stroke="none">?</text>{/if}
+    </g>
+  {:else}
   <g transform="translate(108 28)">
     {#if card.out}<circle r="22" fill="#ffd52e" opacity="0.45" />{/if}
     <path d="M-7 15C-7 9-14 6-14-4A14 14 0 0 1 14-4C14 6 7 9 7 15Z" fill={card.out ? '#ffd52e' : card.out === 0 ? '#0a2b2f' : '#fff'} stroke="#2a1a12" stroke-width="2.5" stroke-dasharray={card.out === null ? '4 4' : undefined} />
     <path d="M-6 20H6" stroke="#2a1a12" stroke-width="4" stroke-linecap="round" />
     {#if card.out === null}<text y="-1" class="s">?</text>{/if}
   </g>
+  {/if}
 </svg>
 
 <style>

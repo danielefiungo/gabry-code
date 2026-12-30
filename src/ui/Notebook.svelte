@@ -10,7 +10,7 @@
     const v = game.cell(c, r) ?? null;
     if (v === null) return 'q';
     const wanted = game.goal(c, r);
-    return wanted !== null && v !== wanted ? 'no' : v ? 'y' : '';
+    return (v ? 'y' : '') + (wanted !== null && v !== wanted ? ' no' : '');
   };
   const stars = $derived(game.stars(game.level.id));
   const canProbe = $derived(game.inner.some((i) => !game.probes.includes(i)));
@@ -29,7 +29,7 @@
     <!-- le prove restano sempre al loro posto; in verticale le altre pagine ci scendono sopra -->
     <div class={{ page: true, under: game.page !== 'prove' }}>
         <table class={{ many: game.columns.length > 5 }}>
-          <thead><tr>{#each game.columns as c, i (c.id + i)}<th class={{ hot: game.stepColumn === c.id }}>{game.columns.length > 4 ? c.head.replace('filo ', '') : c.head}{#if c.sub}<br />{c.sub}{/if}</th>{/each}</tr></thead>
+          <thead><tr>{#each game.columns as c, i (c.id + i)}<th class={{ hot: game.stepColumn === c.id }}>{game.columns.length > 4 ? c.head.replace('filo ', '') : c.head}{#if c.sub && game.columns.length < 6}<br />{c.sub}{/if}</th>{/each}</tr></thead>
           <tbody>
             {#each game.rows as r (rowKey(r))}
               <tr class={{ now: rowKey(r) === rowKey(game.levers) }} onclick={() => game.setRow(r)}>
@@ -40,7 +40,7 @@
             {/each}
           </tbody>
         </table>
-        <p class="key">1 = su, acceso. 0 = giù, spento.</p>
+        <p class="key">{game.counting ? 'A e B: 1 = su, 0 = giù. Le altre colonne contano.' : '1 = su, acceso. 0 = giù, spento.'}</p>
         {#if game.columns.some((c) => c.arrow)}<p class="key arrow">→ = la freccia guarda la lampada.</p>{/if}
         {#if canProbe}<p class="key"><b>Tocca una pallina con la lettera</b>: quel filo entra nel quaderno.</p>{/if}
     </div>
@@ -114,7 +114,9 @@
   td { height: 42px; border-radius: 10px; font-size: 21px; font-weight: 800; background: var(--deep); color: #fff; transition: background 0.2s; }
   td.y { background: var(--on); color: var(--ink); }
   td.q { background: none; color: #2a1a1288; box-shadow: inset 0 0 0 2px #2a1a1250; }
-  td.no { background: var(--coral); color: var(--ink); box-shadow: none; }
+  /* sbagliato: il colore del valore resta, con un bordo e una croce */
+  td.no { position: relative; box-shadow: inset 0 0 0 4px var(--coral); }
+  td.no::after { content: '×'; position: absolute; right: -5px; top: -7px; width: 21px; height: 21px; border-radius: 50%; background: var(--coral); color: var(--ink); font-size: 18px; line-height: 20px; }
   tbody tr { cursor: pointer; }
   tr.now td { outline: 3px solid var(--ink); outline-offset: -1px; }
   .key { font-size: 14px; margin: 6px 4px 0; line-height: 1.35; }
@@ -161,6 +163,7 @@
     .shut h3 { font-size: 15px; text-align: left; }
     .shut button { font-size: 14px; min-height: 44px; padding: 6px 12px; box-shadow: none; }
   }
+  @media (max-width: 349px) { .tabs button { font-size: 12.5px; } }
   /* schermi bassi: la spiegazione dei numeri lascia il posto al banco */
   @media (max-width: 599px) and (max-height: 739px), (max-height: 360px) { .key:not(.arrow) { display: none; } }
   @media (max-width: 599px) and (min-height: 521px) and (max-height: 639px) {

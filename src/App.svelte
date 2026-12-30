@@ -21,6 +21,7 @@
   let canvas: HTMLCanvasElement;
   let stage = $state.raw<Stage | null>(null);
   let thumbs = $state.raw<Record<Piece, string> | null>(null);
+  let pictures = $state.raw<Record<string, string>>({});
   let broken = $state(false);
   /** il pezzo appena imparato, che vola nel quaderno */
   let earned = $state.raw<{ gate: Piece; x: number; y: number } | null>(null);
@@ -48,6 +49,7 @@
         },
       });
       stage = s;
+      setTimeout(() => (pictures = Stage.pictures())); // servono alla mappa: il titolo non le aspetta
     } catch (e) {
       console.error(e);
       broken = true;
@@ -80,6 +82,26 @@
     untrack(() => sound.watch(playing && last?.key !== 'demo' ? last : null, v));
     last = v;
   });
+
+  $effect(() => {
+    if (stage) stage.paused = game.screen === 'map';
+  });
+
+  // il tasto Indietro torna alla schermata di prima, invece di uscire dal gioco
+  const DEPTH = { start: 0, map: 1, play: 2 };
+  history.replaceState({ depth: 0 }, '');
+  $effect(() => {
+    const to = DEPTH[game.screen], from = history.state?.depth ?? 0;
+    if (to > from) history.pushState({ depth: to }, '');
+    else if (to < from) history.go(to - from);
+  });
+  function back(e: PopStateEvent) {
+    const depth = e.state?.depth ?? 0;
+    if (depth >= DEPTH[game.screen]) return;
+    earned = null;
+    if (game.screen === 'play') game.leave();
+    if (!depth) game.screen = 'start';
+  }
 
   const hole = (r: Rect) => stage?.setHole(r);
   $effect(() => {
@@ -123,6 +145,7 @@
 
   function keys(e: KeyboardEvent) {
     if (game.screen !== 'play' || (e.target as HTMLElement).tagName === 'INPUT') return;
+    if (e.repeat) return; // un tasto tenuto premuto vale una volta
     const k = e.key.toLowerCase();
     if ((e.ctrlKey || e.metaKey) && k === 'z') {
       e.preventDefault();
@@ -136,7 +159,7 @@
   }
 </script>
 
-<svelte:window onkeydown={keys} onpointerdown={() => sound.unlock()} />
+<svelte:window onkeydown={keys} onpopstate={back} onpointerdown={() => sound.unlock()} />
 <svelte:document onvisibilitychange={() => { sound.pause(document.hidden); if (document.hidden) game.stay(); else comeBack(game.screen === 'play'); }} />
 
 <canvas bind:this={canvas} aria-label="Banco di lavoro. Tasti A e B per muovere le leve."></canvas>
@@ -152,7 +175,7 @@
   {#if game.screen === 'start'}
     <Start onplay={play} onhole={hole} resume={Object.keys(game.save.stars).length > 0} />
   {:else if game.screen === 'map'}
-    <LevelMap {game} {thumbs} {controls} />
+    <LevelMap {game} {thumbs} {pictures} {controls} />
   {:else}
     <Play {game} {thumbs} {controls} onhole={hole} ondrag={(g, e) => stage?.dragFromTray(g, e)} onsay={() => sound.play('say')} oncall={(t, strong) => stage?.beckon(t, strong)} />
     {#if earned}<img class="earned" src={thumbs[earned.gate]} alt="" {@attach fly} />{/if}

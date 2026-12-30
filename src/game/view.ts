@@ -27,7 +27,6 @@ export interface View {
   /** back: la corrente percorre il filo al contrario */
   wires: { from: string; to: string; value: Bit | null; back: boolean; travel: boolean; selected: boolean }[];
   probes: { id: string; letter: string; value: Bit | null; on: boolean }[];
-  badges: Record<string, string>;
   digits: boolean;
   /** corrente staccata: la lampada non dice ancora se è accesa */
   hidden: boolean;

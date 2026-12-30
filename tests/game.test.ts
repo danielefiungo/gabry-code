@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GATES, ROWS, innerSources, outputs, signalOrder, type Circuit, type Gate } from '../src/game/circuit';
 import { Game, LEVELS, levelIndex, type GameEvent } from '../src/game/game.svelte';
 import { CHAPTERS } from '../src/game/levels';
-import { emptySave, migrate } from '../src/game/save';
+import { allStars, emptySave, loadSave, migrate, writeSave } from '../src/game/save';
 
 const halfAdder4: Circuit = {
   parts: [
@@ -292,6 +292,33 @@ describe('livelli', () => {
     expect(g.wires.length).toBe(11);
   });
 
+  it('durante il collaudo «Annulla» non fa niente, e dopo funziona ancora', async () => {
+    const g = game();
+    g.start(levelIndex('inventa'));
+    g.place('AND');
+    wire(g, 'A>p1:0 B>p1:1 p1>L');
+    g.act('test');
+    for (let i = 0; i < 9; i++) g.undo();
+    await tick();
+    expect([g.wires.length, g.canUndo]).toEqual([3, true]);
+    g.undo();
+    expect(g.wires.length).toBe(2);
+  });
+
+  it('dalla mappa un livello riprende dal primo banco a cui manca la stella', () => {
+    const g = game(), at = (id: string, ...stars: number[]) => {
+      g.save.stars[id] = stars;
+      return g.resume(levelIndex(id));
+    };
+    expect(at('and')).toBe(0);
+    expect(at('and', 1, 1)).toBe(1); // manca solo la cassaforte
+    expect(at('and', 1, 1, 0, 1)).toBe(0);
+    expect(at('oggetti', 1, 1)).toBe(2);
+    expect(at('travestito', 1, 1)).toBe(1);
+    expect(at('guasto', 1, 1, 1)).toBe(0); // il guasto al primo tocco si ritenta dall'inizio
+    expect(at('scale', 1, 1, 1)).toBe(0);
+  });
+
   it('ogni richiesta ha un indizio, ogni domanda una frase per l’errore', () => {
     for (const l of LEVELS) {
       if (l.kind === 'build') expect(l.starRound.length).toBe(l.stars.length);
@@ -310,8 +337,93 @@ describe('livelli', () => {
   });
 });
 
+describe('niente si perde e niente si spreca', () => {
+  it('«Ricomincia» si annulla, e chi torna al livello ritrova la macchina', () => {
+    const g = game();
+    g.start(levelIndex('inventa'));
+    g.place('AND');
+    g.connect('A', 'p1:0');
+    g.act('restart');
+    expect([g.parts.length, g.canUndo]).toEqual([0, true]);
+    g.undo();
+    expect([g.parts.length, g.wires.length]).toEqual([1, 1]);
+    g.leave();
+    g.start(levelIndex('or'));
+    g.start(levelIndex('inventa'));
+    expect([g.parts.length, g.wires.length, g.canUndo]).toEqual([1, 1, false]);
+  });
+  it('l’indizio resta finché serve', async () => {
+    const g = game();
+    g.start(levelIndex('oggetti'));
+    g.place('AND');
+    g.act('test');
+    await tick();
+    g.flip(0);
+    expect(ids(g)).toContain('hint');
+    g.act('hint');
+    g.place('OR');
+    expect(ids(g)).toContain('hint');
+    g.act('test');
+    await tick();
+    expect([g.phase, ids(g).includes('hint')]).toEqual(['ok', false]);
+  });
+  it('senza fili alla lampada non si collauda', () => {
+    const g = game();
+    g.start(levelIndex('inventa'));
+    g.act('test');
+    expect([g.busy, g.message]).toEqual([false, 'Il banco è ancora vuoto. Prendi un pezzo dalla cassetta.']);
+    g.place('AND');
+    g.act('test');
+    expect([g.busy, g.message]).toEqual([false, 'Nessun filo arriva all’antifurto. Porta un filo fin lì.']);
+  });
+  it('un tocco durante il collaudo lo fa finire prima', async () => {
+    const g = game();
+    g.pace = 150;
+    g.start(levelIndex('oggetti'));
+    g.place('OR');
+    g.act('test');
+    g.act('test');
+    await new Promise((r) => setTimeout(r, 200)); // con calma ci vorrebbero 600 ms
+    expect(g.phase).toBe('ok');
+  });
+  it('la quinta stella: quattro macchine con il primo pezzo', async () => {
+    const play = async (tries: Gate[][]) => {
+      const g = game();
+      for (const [r, list] of tries.entries()) {
+        g.start(levelIndex('oggetti'), r);
+        for (const t of list) {
+          g.place(t);
+          g.act('test');
+          await tick();
+        }
+      }
+      return g.stars('oggetti');
+    };
+    expect(await play([['OR'], ['NAND'], ['NOT'], ['AND']])).toEqual([true, true, true, true, true]);
+    expect(await play([['OR'], ['AND', 'NAND'], ['NOT'], ['AND']])).toEqual([true, true, true, true, false]);
+  });
+  it('prima che una domanda sposti le leve si guarda l’ultima prova', () => {
+    const g = game();
+    g.start(levelIndex('scale'));
+    for (const r of [[1, 1], [0, 1], [1, 0]] as const) g.setRow([...r]);
+    expect([g.phase, g.levers, ids(g)]).toEqual(['quiz', [1, 0], ['question']]);
+    g.act('question');
+    expect([g.question, g.levers, g.solved]).toEqual([0, [1, 1], false]);
+  });
+});
+
 describe('avanti da solo', () => {
   afterEach(() => void vi.useRealTimers());
+  it('a quaderno pieno si passa da soli alla domanda, con due passaggi in meno', () => {
+    vi.useFakeTimers();
+    const g = new Game(false);
+    g.start(levelIndex('and'));
+    fillAll(g);
+    expect(g.actions[0]).toMatchObject({ id: 'close', wait: expect.any(Number) });
+    vi.advanceTimersByTime(g.actions[0].wait!);
+    expect([g.phase, g.asking]).toEqual(['ask', true]);
+    expect(g.message).toContain('si chiama AND');
+  });
   const answered = () => {
     vi.useFakeTimers();
     const g = new Game(false);
@@ -350,5 +462,19 @@ describe('salvataggio', () => {
     const now = migrate(old);
     expect(now.stars).toEqual({ and: [1, 1, 0, 1], not: [0, 0, 0, 1], nand: [0, 0, 0, 1], somma: [1, 1, 0, 1], mistero: [1, 0, 0] });
     expect(migrate(now)).toEqual(now);
+  });
+  it('«Le due uguali» diventa un livello, e chi l’aveva fatta ha già la stella', () => {
+    const v2 = (inventa: number[]) => migrate({ ...emptySave(), v: 2, stars: { and: [1, 1], inventa } }).stars;
+    expect(v2([1, 0, 1])).toEqual({ and: [1, 1], inventa: [1, 0], uguali: [1] });
+    expect(v2([1, 1, 0])).toEqual({ and: [1, 1], inventa: [1, 1] });
+  });
+  it('due schede aperte non si cancellano le stelle, e una macchina rovinata non blocca il gioco', () => {
+    expect(allStars({ and: [1, 0, 1], or: [1] }, { and: [0, 1], not: [1, 0] })).toEqual({ and: [1, 1, 1], or: [1], not: [1, 0] });
+    const box = new Map<string, string>();
+    vi.stubGlobal('localStorage', { getItem: (k: string) => box.get(k) ?? null, setItem: (k: string, v: string) => box.set(k, v) });
+    writeSave({ ...emptySave(), stars: { and: [1, 0] } });
+    writeSave({ ...emptySave(), stars: { or: [1] }, bench: { parts: [{ id: 'p1', type: 'BOH', x: 0, y: 0 }], wires: [] } as never });
+    expect(loadSave()).toMatchObject({ stars: { and: [1, 0], or: [1] }, bench: { parts: [], wires: [] } });
+    vi.unstubAllGlobals();
   });
 });
