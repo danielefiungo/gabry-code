@@ -58,6 +58,8 @@ function trimBottom() {
 }
 
 export function startPwa() {
+  // iPhone e iPad: Safari non sempre dà retta alla pagina che chiede di non ingrandire
+  for (const e of ['gesturestart', 'gesturechange']) addEventListener(e, (g) => g.preventDefault(), { passive: false });
   if (nav.standalone) {
     trimBottom();
     // all'avvio le misure giuste possono arrivare dopo, e non sempre con un «resize»
