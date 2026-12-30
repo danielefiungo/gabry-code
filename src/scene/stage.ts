@@ -49,6 +49,8 @@ const BEADS = 360;
 /** Altezza delle strisce + e −, sopra e sotto la zona di lavoro. */
 const RAIL = 0.7;
 const tmp = new THREE.Vector3();
+/** dove può stare una pallina rispetto al suo filo, dal più vicino */
+const AROUND = [[0, 0], [0, 0.35], [0, -0.35], [0.5, 0], [-0.5, 0], [0, 0.65], [0, -0.65], [0.5, 0.5], [-0.5, 0.5], [0.5, -0.5], [-0.5, -0.5]];
 
 export class Stage {
   private renderer: THREE.WebGLRenderer;
@@ -291,7 +293,7 @@ export class Stage {
     }
     if (resized || fresh) this.layout.resize((h.w / h.h) * Math.cos(TILT));
     this.frameBench(resized);
-    const sig = this.layout.W.toFixed(2);
+    const sig = [this.layout.W, this.layout.LW].map((n) => n.toFixed(2)).join();
     if (this.built === sig) return;
     this.built = sig;
     if (fresh) return;
@@ -505,7 +507,7 @@ export class Stage {
 
     if (v.plates) {
       if (!this.plates.length) {
-        this.plates = [new Plate('leve su', l.LW * 0.72, this.tw), new Plate(l.narrow ? 'dice' : 'la macchina dice', l.RW * 0.74, this.tw)];
+        this.plates = [new Plate('leve su', Math.max(1.3, l.LW * 0.72), this.tw), new Plate(l.narrow ? 'dice' : 'la macchina dice', l.RW * 0.74, this.tw)];
         const y = l.fromTop(0.845); // senza coprire la striscia di fori
         this.plates[0].group.position.set(l.left - l.LW / 2 + 0.14, y, 0);
         this.plates[1].group.position.set(l.right + l.RW / 2 - 0.13, y, 0);
@@ -657,7 +659,7 @@ export class Stage {
       const hot = v.editable && !!from && (id === from || isOutput(id) !== isOutput(from));
       p.set(this.pinAt(id), this.valueAt(id), v.digits, hot);
       p.group.position.z = this.lift(id) - WIRE_Z;
-      p.group.scale.setScalar(this.layout.narrow ? 1.06 : 1);
+      p.group.scale.setScalar((this.layout.narrow ? 1.06 : 1) * (id[0] === 'p' ? this.layout.crowd : 1));
     }
   }
   private drawWires() {
@@ -683,16 +685,46 @@ export class Stage {
       a.group.visible = !(this.drag?.kind === 'wire' && this.drag.moved && this.drag.detached === id(w));
     }
   }
-  private beadPoint(id: string) {
+  private beadPoint(id: string, placed: THREE.Vector3[]) {
     const list = [...this.wires].filter(([k]) => k.startsWith(id + '>') && !k.includes('>L'));
     const same = new Set(list.map(([k]) => partOf(k.split('>')[1]))).size === 1;
     const use = same ? list : list.slice(0, 1);
     const p = new THREE.Vector3();
     for (const [, w] of use) p.add(w.curve.getPoint(0.5, tmp));
-    return p.divideScalar(use.length || 1).add(new THREE.Vector3(0, 0, 0.12));
+    p.divideScalar(use.length || 1);
+    if (this.layout.crowd < 1 && use.length) return this.freePoint(id, list.map(([, w]) => w), placed);
+    // tra due pezzi vicini la pallina coprirebbe i morsetti: si mette sopra il filo
+    const near = use.length && Math.min(...use.map(([, w]) => w.length)) < 1.9;
+    const up = p.y > this.layout.H / 2 - 1.5 ? -1 : 1; // senza uscire dal banco
+    return { at: p.add(new THREE.Vector3(0, near ? up * 0.62 * this.layout.crowd : 0, 0.12)), tip: null };
+  }
+  /** Con tanti pezzi la pallina cerca vicino al suo filo il punto che copre meno morsetti, pezzi, palline e altri fili. */
+  private freePoint(id: string, own: WireActor[], placed: THREE.Vector3[]) {
+    const v = this.view!, l = this.layout, k = l.crowd, r = 0.42 * l.bead, s = l.partScale, best = { at: new THREE.Vector3(), tip: new THREE.Vector3() };
+    const pins = l.pins().map((x) => this.pinAt(x)), parts = v.parts.map((x) => l.part(x));
+    const others = [...this.wires].filter(([x]) => !x.startsWith(id + '>')).flatMap(([, w]) => [0.2, 0.35, 0.5, 0.65, 0.8].map((t) => w.curve.getPoint(t)));
+    const hit = (need: number, x: number, y: number) => Math.max(0, need - Math.hypot(x, y)) / need;
+    let least = Infinity;
+    for (const w of own)
+      for (const t of [0.5, 0.4, 0.6, 0.3, 0.7])
+        for (const [dx, dy] of AROUND) {
+          const tip = w.curve.getPoint(t), p = tip.clone().add(tmp.set(dx * k, dy * k, 0.12));
+          if (Math.abs(p.y) > l.H / 2 - 0.6) continue;
+          let cost = Math.abs(t - 0.5) * 0.4 + Math.hypot(dx, dy) * 0.5;
+          for (const [x, y] of pins) cost += 3 * hit(r + 0.2 * k, p.x - x, p.y - y);
+          for (const [x, y] of parts) cost += 3 * hit(r, Math.max(0, Math.abs(p.x - x) - 0.62 * s), Math.max(0, Math.abs(p.y - y) - 0.5 * s));
+          for (const q of placed) cost += 4 * hit(2.5 * r, p.x - q.x, p.y - q.y);
+          for (const q of others) cost += 0.6 * hit(r, p.x - q.x, p.y - q.y);
+          if (cost < least) {
+            least = cost;
+            best.at = p;
+            best.tip = tip;
+          }
+        }
+    return best;
   }
   private drawBeads() {
-    const v = this.view!, list = v.scene === 'bench' ? v.probes : [];
+    const v = this.view!, list = v.scene === 'bench' ? v.probes : [], placed: THREE.Vector3[] = [];
     for (const [k, b] of this.beads)
       if (!list.some((p) => p.id === k)) {
         dispose(b.group);
@@ -704,7 +736,10 @@ export class Stage {
         this.beads.set(p.id, (b = new Bead(p.letter)));
         this.deck.add(b.group);
       }
-      b.set(this.beadPoint(p.id), p.value, p.on);
+      const { at, tip } = this.beadPoint(p.id, placed);
+      placed.push(at);
+      b.group.scale.setScalar(this.layout.bead);
+      b.set(at, p.value, p.on, tip);
     }
   }
   private crossAt(): THREE.Vector3 | null {

@@ -27,9 +27,11 @@
   // le stesse misure delle regole in fondo al file e in Notebook.svelte
   const upright = new MediaQuery('(max-width: 899px) and (orientation: portrait), (max-width: 699px) and (min-height: 521px)');
   const lying = new MediaQuery('(max-height: 520px) and (orientation: landscape)');
-  /** telefono in verticale: il quaderno è un taccuino accanto all'obiettivo, e si apre in grande solo quando serve */
+  /** telefono in verticale */
   const slim = new MediaQuery('(max-width: 599px) and (min-height: 521px)');
   const phone = $derived(upright.current || lying.current);
+  /** sui telefoni il quaderno è un taccuino piccolo, e si apre in grande solo quando serve: lo spazio è del banco */
+  const folded = $derived(slim.current || lying.current);
 
   let hole: HTMLDivElement, air: HTMLDivElement;
   /** sul telefono il banco è largo quanto lo schermo: lo spazio che avanza sopra è per le risposte, così non lo coprono */
@@ -84,13 +86,13 @@
     // il tocco era per le prove appena finite: finché i tocchi continuano, si aspetta
     const now = performance.now();
     if (id === 'next' && now - won < 900) return void (won = Math.max(won, now - 400));
-    if (id === 'tables' && slim.current) {
+    if (id === 'tables' && folded) {
       game.page = 'pezzi';
       opened = true;
     } else if (id === 'tables' && phone) game.page = game.page === 'pezzi' ? 'prove' : 'pezzi';
     else game.act(id);
   }
-  /** sul telefono in verticale: il quaderno grande, sopra il banco */
+  /** sul telefono: il quaderno grande, sopra il banco */
   let opened = $state(false);
   let bookButton: HTMLButtonElement | undefined = $state();
   $effect(() => {
@@ -103,9 +105,9 @@
   });
   /** In verticale le altre pagine del quaderno scendono sopra il banco: un tocco sul banco le richiude. */
   function uncover(e: PointerEvent) {
-    if ((e.target as HTMLElement).tagName !== 'CANVAS' || !upright.current) return;
-    if (slim.current) opened = false;
-    else if (game.page !== 'prove') game.page = 'prove';
+    if ((e.target as HTMLElement).tagName !== 'CANVAS') return;
+    if (folded) opened = false;
+    else if (upright.current && game.page !== 'prove') game.page = 'prove';
   }
 
   let root: HTMLDivElement, order: HTMLElement;
@@ -172,15 +174,19 @@
   onpointerdown={uncover}
 />
 
-<div class={{ play: true, boxed: game.boxed }} bind:this={root} style:--floor="{floor}px">
+{#snippet peek()}
+  <div class={{ peek: true, shut: game.bookHidden }} style:--rows={game.rows.length}>
+    {#if game.bookHidden}<button onclick={() => game.openBook()}>Apri il quaderno</button>
+    {:else}<Prove {game} mini /><button class="cover" aria-label="Apri il quaderno grande" onclick={() => (opened = true)}></button>{/if}
+  </div>
+{/snippet}
+
+<div class={{ play: true, boxed: game.boxed }} bind:this={root} style:--floor="{floor}px" style:--note="{[148, 168, 196][+(game.columns.length > 5) + +(game.columns.length > 7)]}px">
   <!-- la scheda di lavoro: che cosa c'è da fare, sempre qui -->
   <section class={{ order: true, done: game.finished }} bind:this={order}>
     <div class="text">
       {#if slim.current}
-        <div class={{ peek: true, shut: game.bookHidden }} style:--rows={game.rows.length}>
-          {#if game.bookHidden}<button onclick={() => game.openBook()}>Apri il quaderno</button>
-          {:else}<Prove {game} mini /><button class="cover" aria-label="Apri il quaderno grande" onclick={() => (opened = true)}></button>{/if}
-        </div>
+        {@render peek()}
       {:else}{#key game.title}<h2><small>{game.cur + 1}</small><b>{game.title}</b>{#if game.loose}<em>{game.parts.length === 1 ? '1 pezzo' : `${game.parts.length} pezzi`}</em>{/if}</h2>{/key}{/if}
       <p class="task" aria-live="polite">{#if goal.why}{goal.why}{' '}{/if}<b class="move">{goal.move}</b></p>
       {#if mystery}
@@ -196,9 +202,12 @@
     {@render controls()}
     {#if slim.current}
       <h2><small>{game.cur + 1}</small><span><b>{game.title}</b><i>{#each game.stars(game.level.id) as s}<Star on={s} size={14} />{/each}{#if game.loose}<em>{game.parts.length === 1 ? '1 pezzo' : `${game.parts.length} pezzi`}</em>{/if}</i></span></h2>
+    {/if}
+    {#if folded}
       <button class="ic flip" bind:this={bookButton} aria-label={opened ? 'Chiudi il quaderno' : 'Apri il quaderno'} aria-expanded={opened} onclick={() => (opened = !opened)}><Icon name={opened ? 'close' : 'book'} /></button>
     {/if}
   </nav>
+  {#if lying.current}{@render peek()}{/if}
 
   <div class="hole" bind:this={hole}></div>
   <div class="air" bind:this={air}>
@@ -244,7 +253,7 @@
   {/if}
 
   <div class="side">
-    {#if !slim.current || opened}<aside><Notebook {game} {thumbs} /></aside>{/if}
+    {#if !folded || opened}<aside><Notebook {game} {thumbs} /></aside>{/if}
     <!-- i pulsanti stanno sempre qui: quello giallo porta avanti, gli altri aiutano -->
     <div class="actions">
       {#each game.actions as a (a.id)}
@@ -321,7 +330,7 @@
 
   /* la cassetta dei pezzi, con l'etichetta di nastro */
   .box { grid-area: box; justify-self: center; position: relative; width: fit-content; max-width: 100%; margin-top: 12px; padding: 17px 12px 14px; background: #38302f; border-radius: 16px; box-shadow: inset 0 0 0 3px #564a47, inset 0 9px 14px #0008, 0 9px 20px #1a0c0480; }
-  h3 { position: absolute; left: 18px; top: -13px; padding: 3px 14px 4px; font-size: 15.5px; font-weight: 600; line-height: 1.25; background: #f0e2bd; box-shadow: 0 1px 3px #0006; transform: rotate(-1.2deg); white-space: nowrap; }
+  h3 { position: absolute; z-index: 1; pointer-events: none; left: 18px; top: -13px; padding: 3px 14px 4px; font-size: 15.5px; font-weight: 600; line-height: 1.25; background: #f0e2bd; box-shadow: 0 1px 3px #0006; transform: rotate(-1.2deg); white-space: nowrap; }
   .tray { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 158px)); gap: 10px; }
   .tray button { touch-action: none; cursor: grab; padding: 5px 6px 9px; font-weight: 600; font-size: 15px; line-height: 1.2; display: flex; flex-direction: column; align-items: center; gap: 1px; border-radius: 10px; box-shadow: 0 4px 0 #b99b6c; }
   .tray button:active:not(:disabled) { box-shadow: 0 1px 0 #b99b6c; }
@@ -343,6 +352,14 @@
   /* il pulsante si riempie: quando è pieno si preme da solo */
   .actions .wait { background: linear-gradient(var(--on) 0 0) 0 0 / 100% 100% no-repeat #fff3b8; animation: fill var(--wait) linear; }
   @keyframes fill { from { background-size: 0% 100%; } }
+
+  /* il taccuino dei telefoni: piccolo, sempre in vista; un tocco lo apre in grande */
+  .peek { position: relative; padding: 3px 3px 3px 14px; background: radial-gradient(circle, var(--wood) 2.6px, #0000 3.1px) 2px 3px / 9px 15px repeat-y, var(--paper2); border-radius: 5px 11px 11px 5px; box-shadow: 0 3px 0 var(--edge), 0 5px 10px #1a0c0433; }
+  .peek.shut { display: grid; place-items: center; min-height: calc(var(--rows) * 24px + 22px); padding-right: 8px; }
+  .shut button { padding: 6px 8px; min-height: 44px; font-size: 14px; background: var(--wood); box-shadow: 0 3px 0 var(--edge); }
+  .cover { position: absolute; inset: 0; min-height: 0; padding: 0; background: none; box-shadow: none; border-radius: 11px; }
+  .cover:active:not(:disabled) { transform: none; box-shadow: none; }
+  @keyframes drop { from { transform: translateY(-14px); opacity: 0; } }
 
   /* il posto della cassetta resta libero anche quando non c'è: il banco non cambia misura */
   @media (min-width: 700px) and (min-height: 521px) and (orientation: landscape) { .boxed { grid-template-rows: auto auto minmax(0, 1fr) minmax(138px, auto); } }
@@ -415,14 +432,9 @@
     /* il nome della macchina e il timbro stanno sulla stessa riga, sotto il taccuino */
     label { clear: both; font-size: 15px; padding-top: 6px; margin: 0 100px 0 0; }
     .text:has(label) + .stamp { position: absolute; right: 12px; bottom: 10px; margin: 0; }
-    /* il taccuino: piccolo, sempre in vista; un tocco lo apre in grande */
-    .peek { float: right; position: relative; margin: 1px 0 3px 12px; padding: 3px 3px 3px 14px; background: radial-gradient(circle, var(--wood) 2.6px, #0000 3.1px) 2px 3px / 9px 15px repeat-y, var(--paper2); border-radius: 5px 11px 11px 5px; box-shadow: 0 3px 0 var(--edge), 0 5px 10px #1a0c0433; }
-    .peek.shut { display: grid; place-items: center; width: 118px; min-height: calc(var(--rows) * 24px + 22px); padding-right: 8px; }
-    .shut button { padding: 6px 8px; min-height: 44px; font-size: 14px; background: var(--wood); box-shadow: 0 3px 0 var(--edge); }
-    .cover { position: absolute; inset: 0; min-height: 0; padding: 0; background: none; box-shadow: none; border-radius: 11px; }
-    .cover:active:not(:disabled) { transform: none; box-shadow: none; }
+    .peek { float: right; margin: 1px 0 3px 12px; }
+    .peek.shut { width: 118px; }
     aside { position: absolute; z-index: 6; left: 0; right: 0; top: calc(52px + var(--safe-t)); max-height: calc(var(--floor) - 58px - var(--safe-t)); margin: 0; animation: drop 0.2s ease-out; }
-    @keyframes drop { from { transform: translateY(-14px); opacity: 0; } }
     .box { margin-top: 8px; }
   }
   @media (min-width: 360px) and (max-width: 599px) and (min-height: 521px) { .actions .main { white-space: nowrap; } }
@@ -457,12 +469,14 @@
     .actions .main { font-size: 21px; min-height: 58px; }
   }
 
-  /* telefono in orizzontale: a sinistra si prende e si preme, in mezzo scheda e banco, a destra il quaderno */
+  /* telefono in orizzontale: a sinistra si prende e si preme, in mezzo scheda e banco, a destra il taccuino delle prove */
   @media (max-height: 520px) and (orientation: landscape) {
-    .play { grid-template: 'nav order book' auto 'box order book' auto 'box hole book' minmax(0, 1fr) 'act hole book' auto / 168px minmax(0, 1fr) 236px; gap: 6px 10px; padding: calc(8px + var(--safe-t)) max(10px, env(safe-area-inset-right, 0px)) calc(8px + var(--safe-b)) max(10px, env(safe-area-inset-left, 0px)); }
+    .play { grid-template: 'nav order book' auto 'box order book' auto 'box hole book' minmax(0, 1fr) 'act hole book' auto / 168px minmax(0, 1fr) var(--note); gap: 6px 10px; padding: calc(8px + var(--safe-t)) max(10px, env(safe-area-inset-right, 0px)) calc(8px + var(--safe-b)) max(10px, env(safe-area-inset-left, 0px)); }
     .play > .side { display: contents; }
-    aside { grid-area: book; align-items: flex-start; }
-    nav { justify-content: flex-start; gap: 8px; }
+    .peek { grid-area: book; align-self: start; box-shadow: 0 3px 0 var(--edge), var(--lift); }
+    aside { position: absolute; z-index: 6; top: calc(8px + var(--safe-t)); right: max(10px, env(safe-area-inset-right, 0px)); width: 300px; max-height: calc(100% - 20px - var(--safe-t) - var(--safe-b)); animation: drop 0.2s ease-out; }
+    nav { justify-content: flex-start; gap: 6px; }
+    .flip { order: 1; }
     .order { align-self: start; min-height: 0; margin: 0; padding: 6px 12px 8px; gap: 10px; }
     .order::before, .order::after { display: none; }
     h2 { display: none; }
@@ -500,5 +514,5 @@
     .bubble u :global(svg) { width: 20px; height: 20px; }
   }
   @media (max-height: 520px) and (orientation: landscape) { .bubble { font-size: 14.5px; line-height: 1.25; padding-block: 5px 6px; } }
-  @media (prefers-reduced-motion: reduce) { .toast span, .bubble, .stamp { animation: none; } }
+  @media (prefers-reduced-motion: reduce) { .toast span, .bubble, .stamp, aside { animation: none; } }
 </style>

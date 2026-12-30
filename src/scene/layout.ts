@@ -21,6 +21,11 @@ export class Layout {
     const k = (this.W - 9.6) / 6;
     this.LW = 1.95 + 0.5 * k;
     this.RW = 2.35 + 0.8 * k;
+    // dove si costruisce da zero lo spazio è dei pezzi: leve e lampade si fanno più in là
+    if (this.narrow && this.view?.loose && this.view.lamps.every((l) => l.kind === 'bulb')) {
+      this.LW *= 0.8;
+      this.RW *= 0.77;
+    }
   }
   get left() { return -this.W / 2 + this.LW; }
   get right() { return this.W / 2 - this.RW; }
@@ -28,10 +33,18 @@ export class Layout {
   fromTop(f: number) { return this.H / 2 - f * this.H; }
 
   get partScale() {
-    if (this.view.loose) return this.narrow ? 0.8 : 0.92;
+    if (this.view.loose) return (this.narrow ? 0.8 : 0.92) * this.crowd;
     if (this.view.parts.filter((p) => p.id !== TWIN).length === 1) return this.narrow ? 1.2 : 1.4;
     if (this.fan) return this.narrow ? 0.8 : 1;
     return this.narrow ? 0.86 : 1.04;
+  }
+  /** Sul banco libero i pezzi sono grandi finché sono pochi: da cinque in su si stringono per lasciare posto ai fili. */
+  get crowd() {
+    return this.view.loose ? [1, 0.92, 0.85, 0.78, 0.74][Math.max(0, Math.min(4, this.view.parts.length - 4))] : 1;
+  }
+  /** Le palline con la lettera si stringono più dei pezzi: devono stare tra uno e l'altro. */
+  get bead() {
+    return this.crowd ** 1.7;
   }
   /** Il pezzo di confronto è più piccolo degli altri: deve stare tra la macchina e il bordo. */
   scaleOf(id: string) {
@@ -46,7 +59,7 @@ export class Layout {
   private get margins(): [number, number] {
     const w = this.right - this.left, half = PIN_X * this.partScale;
     const both = (l: number, r = l): [number, number] => [half + l, half + r];
-    if (this.view.loose) return this.narrow ? both(0.75, 0.3) : both(1.05, 0.6);
+    if (this.view.loose) return this.narrow ? both(0.7, 0.5) : both(1.05, 0.8);
     const free = w - 4 * half;
     if (this.fan) return both(Math.min(1.6, (free + 2 * OUT) * 0.66) - OUT, Math.min(1.15, Math.max(0.45, (free + 2 * OUT) * 0.24)) - OUT);
     return both(Math.max(0.34, Math.min(1.15, free / 3)));

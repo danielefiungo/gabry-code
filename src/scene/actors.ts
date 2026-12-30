@@ -226,6 +226,7 @@ export class Bead {
   private core: THREE.Mesh;
   private digit = new Label(0.56, 0.56, 112);
   private halo: THREE.Mesh;
+  private stem: THREE.Mesh;
   private on = false;
   constructor(letter: string) {
     this.core = ball(0.37, signal(0), 0, 0, 0);
@@ -234,10 +235,19 @@ export class Bead {
     this.digit.renderOrder = 4;
     const c = chip(letter);
     c.position.set(0.38, 0.34, 0.24);
-    this.group.add(this.core, this.halo, this.digit, c);
+    this.stem = mesh(new THREE.CylinderGeometry(0.05, 0.05, 1, 8), mat('#ffffff', { rough: 0.3 }), 0, 0, 0);
+    this.group.add(this.core, this.halo, this.digit, c, this.stem);
   }
-  set(at: THREE.Vector3, v: Bit | null, on: boolean) {
+  /** `tip` è il punto del filo che la pallina misura: se è lontano li unisce un gambo, come il puntale di un tester. */
+  set(at: THREE.Vector3, v: Bit | null, on: boolean, tip: THREE.Vector3 | null = null) {
     this.group.position.copy(at);
+    const to = tip?.clone().sub(at).divideScalar(this.group.scale.x), len = to?.length() ?? 0;
+    this.stem.visible = len > 0.5;
+    if (to && len > 0.5) {
+      this.stem.position.copy(to).multiplyScalar(0.5);
+      this.stem.scale.y = len;
+      this.stem.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), to.normalize());
+    }
     this.on = on;
     this.core.material = signal(v);
     this.halo.material = on ? mat(C.on, { glow: 0.5 }) : mat('#ffffff', { rough: 0.3 });
@@ -270,7 +280,7 @@ export class WireActor implements Flow {
     this.key = k;
     const dx = Math.abs(b[0] - a[0]), dy = b[1] - a[1], far = Math.hypot(dx, dy);
     // chi sale quasi in verticale si sposta di lato: due fili vicini non corrono uno sull'altro
-    const side = dx < 0.8 && dy > 1.5 ? 0.95 : 0;
+    const side = dx < 0.7 && dy > 1.5 ? 0.95 : 0;
     // chi va lontano in su o in giù tira dritto: dove due fili si incrociano si deve vedere una X
     const h = b[0] - a[0] >= 0.8 && Math.abs(dy) > dx * 1.8 ? 0.3 : Math.max(0.75, dx * 0.5);
     const lift = Math.min(1.35, 0.35 + far * 0.16) + (dy > 1.5 ? 0.45 : 0); // all'incrocio chi sale passa sopra

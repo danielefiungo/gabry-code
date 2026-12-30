@@ -580,9 +580,10 @@ export class Game {
     this.store();
   }
   private freeSpot() {
-    // prima due pezzi a sinistra, uno in mezzo, due a destra; poi il punto più lontano dagli altri
-    const spots = [[0.12, 0.1], [0.12, 0.9], [0.5, 0.5], [1, 0.1], [1, 0.9], [0.12, 0.5], [1, 0.5], [0.5, 0.05], [0.5, 0.95]].map(([x, y]) => ({ x, y }));
-    const clear = spots.find((s) => this.parts.every((p) => Math.abs(p.x - s.x) > 0.55 || Math.abs(p.y - s.y) > 0.28));
+    // prima due pezzi a sinistra, uno in mezzo, due a destra; poi le file si riempiono sfalsate, così i fili passano in mezzo
+    const spots = [[0, 0.1], [0, 0.9], [0.5, 0.5], [1, 0.1], [1, 0.9], [0, 0.36], [0.5, 0.23], [0, 0.64], [0.5, 0.77], [1, 0.36], [1, 0.64]].map(([x, y]) => ({ x, y }));
+    const wide = this.parts.length < 4 ? 0.55 : 0.4; // da cinque in su i pezzi sono più piccoli: ce ne stanno tre in fila
+    const clear = spots.find((s) => this.parts.every((p) => Math.abs(p.x - s.x) > wide || Math.abs(p.y - s.y) > 0.24));
     if (clear) return clear;
     const room = (s: { x: number; y: number }) => Math.min(...this.parts.map((p) => Math.hypot((p.x - s.x) * 5, (p.y - s.y) * 6)));
     return spots.reduce((a, b) => (room(b) > room(a) ? b : a));

@@ -13,7 +13,7 @@
 </script>
 
 <!-- le prove già fatte: una riga per ogni modo di mettere le leve -->
-<table class={{ mini, many: game.columns.length > 5 }}>
+<table class={{ mini, many: game.columns.length > 5, lots: game.columns.length > 7 }}>
   <thead><tr>{#each game.columns as c, i (c.id + i)}<th class={{ hot: game.stepColumn === c.id }}>{head(c)}{#if c.sub && !mini && game.columns.length < 6}<br />{c.sub}{/if}</th>{/each}</tr></thead>
   <tbody>
     {#each game.rows as r (rowKey(r))}
@@ -58,7 +58,18 @@
   .mini th.hot { border-radius: 4px; }
   .mini td { height: 21px; min-width: 29px; padding: 0; font-size: 14.5px; line-height: 1; border-radius: 6px; }
   .mini.many td { min-width: 26px; }
+  .mini.lots td { min-width: 18px; font-size: 13px; }
+  .mini.lots th { font-size: 10.5px; }
   .mini td.no { box-shadow: inset 0 0 0 3px var(--coral); }
   .mini td.no::after { right: -4px; top: -5px; width: 14px; height: 14px; font-size: 13px; line-height: 13px; }
   .mini tr.now td { outline-width: 2px; }
+  /* telefono in orizzontale: il taccuino ha una colonna sua, larga sempre uguale */
+  @media (max-height: 520px) and (orientation: landscape) {
+    table.mini { width: 100%; }
+    .mini td { height: 24px; min-width: 22px; font-size: 15px; }
+    .mini th { font-size: 11px; }
+    .mini.many { border-spacing: 2px 3px; }
+    .mini.many th { font-size: 10px; }
+    .mini.many td { min-width: 14px; font-size: 13px; border-radius: 4px; }
+  }
 </style>

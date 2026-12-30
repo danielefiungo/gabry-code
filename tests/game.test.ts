@@ -331,6 +331,14 @@ describe('livelli', () => {
     expect(g.wires.length).toBe(11);
   });
 
+  it('sul banco libero c’è posto per una macchina di soli NAND', () => {
+    const g = game();
+    g.start(levelIndex('somma'), 0);
+    for (let i = 0; i < 9; i++) g.place('NAND');
+    expect(g.parts).toHaveLength(9);
+    // chi tocca la cassetta e basta non deve mai trovare due pezzi uno sull'altro
+    for (const a of g.parts) for (const b of g.parts) if (a !== b) expect(Math.abs(a.x - b.x) >= 0.4 || Math.abs(a.y - b.y) >= 0.24).toBe(true);
+  });
   it('durante il collaudo «Annulla» non fa niente, e dopo funziona ancora', async () => {
     const g = game();
     g.start(levelIndex('inventa'));
