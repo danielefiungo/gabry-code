@@ -5,6 +5,8 @@ export type XY = [number, number];
 export const BENCH_H = 8.4;
 const PIN_X = 1.16;
 const PIN_Y = 0.4;
+/** I morsetti di leve e lampade stanno appena fuori dalla zona di lavoro: lo spazio dentro serve ai fili. */
+const OUT = 0.2;
 
 /** Dove stanno le cose sul banco, in unità della scena. L'asse y va verso l'alto. */
 export class Layout {
@@ -28,17 +30,26 @@ export class Layout {
   get partScale() {
     if (this.view.loose) return this.narrow ? 0.8 : 0.92;
     if (this.view.parts.filter((p) => p.id !== TWIN).length === 1) return this.narrow ? 1.2 : 1.4;
+    if (this.fan) return this.narrow ? 0.8 : 1;
     return this.narrow ? 0.86 : 1.04;
   }
   /** Il pezzo di confronto è più piccolo degli altri: deve stare tra la macchina e il bordo. */
   scaleOf(id: string) {
     return id === TWIN ? (this.narrow ? 0.8 : 0.92) : this.partScale;
   }
-  /** Distanza dei pezzi dal bordo del pannello: sui banchi già montati gli spazi tra i morsetti sono tutti uguali. */
-  private get margin() {
-    const s = this.partScale;
-    const gap = this.view.loose ? (this.narrow ? 0.5 : 0.8) : (this.right - this.left - 4 * PIN_X * s) / 3;
-    return PIN_X * s + Math.max(0.34, Math.min(1.15, gap));
+  /** Due leve e due colonne di pezzi: davanti alla prima i fili di A e di B si incrociano, e ci vuole un corridoio. */
+  private get fan() {
+    const v = this.view;
+    return !v.loose && v.levers.length === 2 && v.parts.some((p) => p.x === 0) && v.parts.some((p) => p.x === 1);
+  }
+  /** Distanza dei pezzi dal bordo sinistro e da quello destro della zona di lavoro. */
+  private get margins(): [number, number] {
+    const w = this.right - this.left, half = PIN_X * this.partScale;
+    const both = (l: number, r = l): [number, number] => [half + l, half + r];
+    if (this.view.loose) return this.narrow ? both(0.75, 0.3) : both(1.05, 0.6);
+    const free = w - 4 * half;
+    if (this.fan) return both(Math.min(1.6, (free + 2 * OUT) * 0.66) - OUT, Math.min(1.15, Math.max(0.45, (free + 2 * OUT) * 0.24)) - OUT);
+    return both(Math.max(0.34, Math.min(1.15, free / 3)));
   }
   lever(i: number): XY {
     const f = this.view.levers.length === 1 ? 0.47 : this.view.loose ? [0.2, this.view.free ? 0.52 : 0.6][i] : [0.25, 0.68][i];
@@ -49,14 +60,14 @@ export class Layout {
     return [this.W / 2 - this.RW * 0.48, this.fromTop(at ?? (id === 'L1' ? 0.17 : id === 'L2' ? 0.5 : id === TWIN_LAMP ? 0.875 : 0.47))];
   }
   part(p: { x: number; y: number }): XY {
-    const m = this.margin;
-    return [this.left + m + p.x * (this.right - this.left - 2 * m), this.H / 2 - 1.05 - p.y * (this.H - 2.1)];
+    const [m, n] = this.margins;
+    return [this.left + m + p.x * (this.right - this.left - m - n), this.H / 2 - 1.05 - p.y * (this.H - 2.1)];
   }
   /** Dalla scena alle coordinate 0–1 del banco. */
   norm([x, y]: XY) {
-    const m = this.margin;
+    const [m, n] = this.margins;
     const c = (v: number) => Math.max(0, Math.min(1, v));
-    return { x: c((x - this.left - m) / (this.right - this.left - 2 * m)), y: c((this.H / 2 - 1.05 - y) / (this.H - 2.1)) };
+    return { x: c((x - this.left - m) / (this.right - this.left - m - n)), y: c((this.H / 2 - 1.05 - y) / (this.H - 2.1)) };
   }
   inside([x, y]: XY) {
     return x > this.left && x < this.right && Math.abs(y) < this.H / 2;
@@ -75,9 +86,9 @@ export class Layout {
     return p.type ? inputsOf(p.type) : this.view.levers.length;
   }
   pin(t: string, at?: XY): XY {
-    if (t === 'A' || t === 'B') return [this.left, this.lever(t === 'A' ? 0 : 1)[1]];
+    if (t === 'A' || t === 'B') return [this.left - OUT, this.lever(t === 'A' ? 0 : 1)[1]];
     if (t === 'P') return [this.battery[0] + 1.05, this.battery[1]];
-    if (isLamp(t)) return [this.right, this.lamp(t)[1]];
+    if (isLamp(t)) return [this.right + OUT, this.lamp(t)[1]];
     const p = this.view.parts.find((p) => p.id === partOf(t));
     if (!p) return [0, 0];
     const [x, y] = at ?? this.part(p);

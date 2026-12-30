@@ -52,6 +52,7 @@ Serve una sola impostazione, una volta: in **Settings → Pages**, alla voce **S
 | Tasti `A` e `B`, `Ctrl`/`Cmd`+`Z` | Leve, annulla |
 | Tasti `C`, `D`… e `1`–`4` | Palline dei fili, prove da scegliere |
 | Tocca di nuovo **Prova tutto** mentre la macchina fa le prove | Lo fa finire più in fretta |
+| Ingranaggio, poi «Ricomincia il livello» | Riporta alla prima prova del livello; le stelle prese restano |
 | Tasto Indietro del browser o del telefono | Dal livello alla mappa, dalla mappa al titolo |
 
 ## Com'è fatto

@@ -294,6 +294,17 @@ export class Game {
       wires: r.wires.map(([from, to]) => ({ from, to })),
     };
   }
+  /** Il banco è ancora come lo si è trovato. */
+  private get untouched() {
+    const key = (c: Circuit) => JSON.stringify([c.parts.map((p) => [p.type, !!p.turned, p.x, p.y]), c.wires.map((w) => w.from + '>' + w.to)]);
+    return key(this.asGiven(this.def!)) === key({ parts: this.parts, wires: this.wires });
+  }
+  /** Tutto il livello da capo, dalla prima prova. Le stelle prese restano. */
+  restartLevel() {
+    for (const k of [...this.drafts.keys()]) if (k.startsWith(this.cur + '/')) this.drafts.delete(k);
+    this.start(this.cur);
+    if (this.free && this.parts.length) this.act('clear'); // la macchina di chi gioca si può riavere con «Annulla»
+  }
   private get desk() {
     return `${this.cur}/${this.round}`;
   }
@@ -1064,7 +1075,8 @@ export class Game {
       { id: 'test', label: this.busy ? 'Sto provando…' : 'Prova tutto', main: true },
       ...(this.hint ? [{ id: 'hint', label: 'Un indizio' }] : []),
       ...(this.def && !this.def.editable && !this.electric && !this.def.battery ? [tables] : []),
-      ...(this.def?.editable ? [{ id: 'restart', label: 'Ricomincia' }] : []),
+      // senza niente da cancellare «Ricomincia» non farebbe nulla: chi non ricorda che cosa c'è da fare torna alla prima prova
+      ...(this.def?.editable ? [this.round && this.untouched ? { id: 'first', label: 'Dall’inizio' } : { id: 'restart', label: 'Ricomincia' }] : []),
     ];
   }
 
@@ -1106,6 +1118,7 @@ export class Game {
         this.emit('remove');
         return this.edited();
       }
+      case 'first': return this.restartLevel();
       case 'clear':
         this.remember();
         this.parts = [];
@@ -1246,7 +1259,7 @@ export class Game {
     const open = !!gate && (gate === 'FILO' || this.phase === 'try' || this.phase === 'full' || this.inside);
     const c = this.circuit;
     const run = simulate(c, this.levers), v: Values = run.values, flow = this.electric ? currents(c, this.levers, run) : null;
-    if (l.kind === 'mystery') v.p1 = this.result(this.levers) as Bit;
+    if (l.kind === 'mystery') v.p1 = v.L = this.result(this.levers) as Bit; // il circuito non sa che pezzo c'è nella scatola
     if (this.hidden) for (const w of this.wires) if (isLamp(w.to)) v[w.from] = null; // il pezzo che accende la lampada non fa la spia
     if (this.known) for (const p of this.parts) if (!this.known.has(p.id)) v[p.id] = null;
     const fresh = this.slow ? (this.slow.at ? [this.slow.order[this.slow.at - 1]] : ['A', 'B']) : [];

@@ -3,6 +3,7 @@ import { GATES, ROWS, innerSources, outputs, signalOrder, type Circuit, type Gat
 import { Game, LEVELS, levelIndex, type GameEvent } from '../src/game/game.svelte';
 import { CHAPTERS } from '../src/game/levels';
 import { allStars, emptySave, loadSave, migrate, writeSave } from '../src/game/save';
+import { TWIN_LAMP } from '../src/game/view';
 
 const halfAdder4: Circuit = {
   parts: [
@@ -53,6 +54,44 @@ const toCards = (g: Game, id: string) => {
 const lit = (g: Game, on = 1) => g.cards.flatMap((c, i) => (g.result(c.levers) === on ? [i] : []));
 
 describe('livelli', () => {
+  it('la lampada sul banco dice sempre quello che va scritto nel quaderno', () => {
+    let seen = 0;
+    /** Muove tutte le leve e confronta il disegno con il risultato della macchina. */
+    const check = (g: Game, where: string) => {
+      for (const r of g.rows) {
+        g.setRow(r);
+        const v = g.view, out = g.result(g.levers);
+        if (g.hidden || g.dark || out === null) continue;
+        const lamps = v.lamps.filter((l) => l.id !== TWIN_LAMP);
+        expect(lamps.reduce((n, l, i) => n + (l.value! << i), 0), `${where}, leve ${g.levers.join('')}`).toBe(out);
+        if (g.level.kind === 'mystery') expect(v.wires.find((w) => w.to === 'L')!.value, where).toBe(v.lamps[0].value);
+        seen++;
+      }
+    };
+    LEVELS.forEach((l, i) => {
+      const rounds = l.kind === 'build' ? l.rounds.length : l.kind === 'explore' ? 1 + (l.use ? 1 : 0) : l.kind === 'free' ? 2 : 1;
+      for (let round = 0; round < rounds; round++) {
+        const g = game(), where = `${l.id}, prova ${round + 1}`;
+        g.start(i, round);
+        check(g, where);
+        if (l.kind === 'mystery')
+          for (let box = 0; box < 12; box++) {
+            check(g, `${where}, scatola ${box + 1} (${g.truth})`);
+            g.place(g.truth);
+            check(g, `${where}, scatola ${box + 1} indovinata`);
+            g.act('mystery');
+          }
+        else
+          for (const type of g.tray) {
+            g.start(i, round);
+            g.place(type);
+            if (g.loose) for (const [from, to] of [['A', 'p1:0'], ['B', 'p1:1'], ['p1', g.free && g.round ? 'L1' : 'L']]) g.connect(from, to);
+            check(g, `${where}, con ${type}`);
+          }
+      }
+    });
+    expect(seen).toBeGreaterThan(300);
+  });
   it('ogni livello di scoperta si completa, e il pezzo va subito al lavoro', async () => {
     for (const l of LEVELS) {
       if (l.kind !== 'explore' || !(l.gate === 'FILO' || l.gate in GATES)) continue; // diodo e transistor: components.test.ts
@@ -338,6 +377,33 @@ describe('livelli', () => {
 });
 
 describe('niente si perde e niente si spreca', () => {
+  it('chi torna dopo un po’ può ricominciare il livello dalla prima prova', () => {
+    const g = game(), i = levelIndex('scale');
+    g.save.stars.scale = [1, 1, 0];
+    g.start(i, g.resume(i));
+    expect([g.round, ids(g).includes('first'), ids(g).includes('restart')]).toEqual([1, true, false]);
+    g.connect('A', 'p1:0');
+    expect([ids(g).includes('first'), ids(g).includes('restart')]).toEqual([false, true]); // c'è qualcosa da cancellare
+    g.act('restart');
+    g.act('first');
+    expect([g.round, g.wires.length, g.save.stars.scale]).toEqual([0, 7, [1, 1, 0]]);
+    // dal menu si ricomincia sempre, e nelle altre prove non resta niente di quello che c'era
+    g.start(i, 1);
+    g.connect('A', 'p1:0');
+    g.restartLevel();
+    expect(g.round).toBe(0);
+    g.start(i, 1);
+    expect(g.wires).toEqual([]);
+  });
+  it('ricominciare «Uno più uno» svuota il banco, ma la macchina si può riavere', () => {
+    const g = game();
+    g.start(levelIndex('somma'));
+    g.place('AND');
+    g.restartLevel();
+    expect(g.parts).toEqual([]);
+    g.undo();
+    expect(g.parts).toHaveLength(1);
+  });
   it('«Ricomincia» si annulla, e chi torna al livello ritrova la macchina', () => {
     const g = game();
     g.start(levelIndex('inventa'));

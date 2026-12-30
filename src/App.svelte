@@ -166,7 +166,7 @@
 
 {#snippet controls()}
   {#if game.screen === 'play'}<button class="ic" onclick={() => { earned = null; game.leave(); }} aria-label="Torna ai livelli"><Icon name="map" /></button>{/if}
-  <Menu save={game.save} {toggle} />
+  <Menu save={game.save} {toggle} restart={game.screen === 'play' ? () => { earned = null; game.restartLevel(); } : undefined} />
 {/snippet}
 
 {#if broken}

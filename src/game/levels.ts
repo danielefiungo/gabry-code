@@ -377,7 +377,7 @@ export const LEVELS: Level[] = [
       },
       {
         ...STAIRS,
-        intro: 'Si sono staccati tutti i fili! Rimonta la luce delle scale e prova tutto.',
+        intro: 'Si sono staccati tutti i fili! La luce deve accendersi quando è su una leva sola. Ricollega i pezzi e prova tutto.',
         editable: true, star: 2, parts: [['OR', 0, 0.1], ['NAND', 0, 0.9], ['AND', 1, 0.5]], wires: [], want: [0, 1, 1, 0],
         hint: 'Ogni leva serve a due pezzi. Poi l’AND mette insieme le due risposte.',
       },
@@ -396,7 +396,7 @@ export const LEVELS: Level[] = [
       },
       {
         ...STAIRS, title: 'La luce delle scale fa i capricci',
-        intro: 'Con certe leve funziona, con altre no. Muovi le leve finché vedi un pezzo che sbaglia, poi toccalo.',
+        intro: 'Deve accendersi con una leva sola su, ma un pezzo è rotto. Muovi le leve finché lo vedi sbagliare, poi toccalo.',
         star: 1, want: [0, 1, 1, 0], parts: [['OR', 0, 0.1], ['NAND', 0, 0.9], ['AND', 1, 0.5]],
         wires: [['A', 'p1:0'], ['B', 'p1:1'], ['A', 'p2:0'], ['B', 'p2:1'], ['p1', 'p3:0'], ['p2', 'p3:1'], ['p3', 'L']],
         probes: ['p1', 'p2'], faults: [[0, 1], [1, 1], [0, 0], [1, 0]],
@@ -442,7 +442,7 @@ export const LEVELS: Level[] = [
     },
     intro: 'Questa macchina la conosci già! Collega la lampada che vale 1: si accende con una leva sola su.',
     hint: 'È la luce delle scale! Nella pagina «Trucchi» del quaderno vedi come è fatta.',
-    again: 'Uno più uno fa due! Prova a rifarla con 4 pezzi, oppure solo con i NAND.',
+    again: 'La tua macchina conta le leve su: uno più uno fa due! Prova a rifarla con 4 pezzi, oppure solo con i NAND.',
   },
   {
     id: 'uguali', kind: 'build', title: 'Le due uguali', starRound: [0], stars: ['Le due uguali'],
@@ -483,7 +483,7 @@ export const LEVELS: Level[] = [
       },
       {
         ...twoRoads('NPN', 'NPN'), title: 'Dentro la scatola OR', levers: 2, star: 1, inside: 'OR', want: 'OR',
-        intro: 'Adesso la scatola OR, tutta da montare. Collega i transistor: ricordati le due strade.',
+        intro: 'La scatola OR è tutta da montare: si accende quando è su almeno una leva. Collega i transistor: ricordati le due strade.',
         done: 'Due transistor affiancati, due strade: ecco che cosa c’è dentro un OR!',
         hint: 'Ogni transistor fa da solo una strada, dalla pila alla lampada. Dalla pila possono partire due fili, e alla lampada possono arrivarne due.',
       },
@@ -503,7 +503,7 @@ export const LEVELS: Level[] = [
       },
       {
         ...twoRoads('PNP', 'PNP'), title: 'Dentro la scatola NAND', levers: 2, star: 1, inside: 'NAND', want: 'NAND',
-        intro: 'La scatola NAND ha due transistor dispettosi. Collegali: somiglia a una scatola che hai già aperto.',
+        intro: 'La scatola NAND si spegne solo quando A e B sono su. Collega i due transistor dispettosi, come in una scatola che hai già aperto.',
         done: 'Un NAND fatto di transistor! E con i NAND hai già costruito un AND e un OR. Adesso sai di che cosa sono fatti.',
         hint: 'Servono due strade, come nell’OR. Ogni ponte si stacca quando la sua leva è su.',
       },

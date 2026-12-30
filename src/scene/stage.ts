@@ -420,7 +420,7 @@ export class Stage {
         this.levers[i] = new Lever(i, this.tw);
         this.deck.add(this.levers[i].group);
         const y = l.lever(i)[1];
-        this.links[i] = rod(new THREE.Vector3(l.lever(i)[0] + 0.4, y, 0.2), new THREE.Vector3(l.left, y, 0.2), 0.09, signal(0));
+        this.links[i] = rod(new THREE.Vector3(l.lever(i)[0] + 0.4, y, 0.2), new THREE.Vector3(l.pin('AB'[i])[0], y, 0.2), 0.09, signal(0));
         this.deck.add(this.links[i]);
       }
       this.levers[i].group.position.set(...l.lever(i), 0);
@@ -456,7 +456,7 @@ export class Stage {
         this.deck.add(holder);
         this.lamps.set(s.id, (a = { thing, ask, holder }));
         if (!fresh) this.tw.run(0.45, (k) => holder.scale.setScalar(Math.max(0.001, k)), { key: holder, ease: ease.back });
-        const link = rod(new THREE.Vector3(l.right, y, 0.2), new THREE.Vector3(x - 0.5, y, 0.2), 0.09, signal(0));
+        const link = rod(new THREE.Vector3(l.pin(s.id)[0], y, 0.2), new THREE.Vector3(x - 0.5, y, 0.2), 0.09, signal(0));
         this.lampLinks.set(s.id, link);
         this.deck.add(link);
       }
@@ -669,6 +669,7 @@ export class Stage {
         if (a.group.visible && v.scene === 'bench') this.tw.run(0.3, (k) => a.group.position.set(0, -1.4 * k * k, -1.1 * k), { ease: ease.inOut, end: () => dispose(a.group) });
         else dispose(a.group);
       }
+    const many = v.levers.length === 2 && v.parts.length > 1;
     for (const w of list) {
       let a = this.wires.get(id(w));
       if (!a) {
@@ -676,6 +677,7 @@ export class Stage {
         this.deck.add(a.group);
       }
       a.shape(this.pinAt(w.from), this.pinAt(w.to), this.lift(w.from), this.lift(w.to));
+      a.mark(many ? ({ A: C.leverA, B: C.leverB }[w.from] ?? null) : null);
       a.back = w.back;
       a.set(w.value, w.travel, w.selected);
       a.group.visible = !(this.drag?.kind === 'wire' && this.drag.moved && this.drag.detached === id(w));

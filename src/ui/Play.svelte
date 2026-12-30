@@ -142,7 +142,7 @@
   /** la mossa è già scritta sulla scheda, e il pulsante è quello giallo: il foglietto non la ripete */
   const told = $derived(said?.tone !== 'bad' && game.turn?.kind === 'action');
   const ICONS: Record<string, 'power' | 'bulb' | 'table' | 'again' | 'box' | 'next' | 'check'> = {
-    test: 'power', hint: 'bulb', tables: 'table', restart: 'again', clear: 'again', ask: 'again', 'mystery-again': 'again', 'slow-restart': 'again', inside: 'box', pack: 'box', 'slow-end': 'check',
+    test: 'power', hint: 'bulb', tables: 'table', restart: 'again', first: 'again', clear: 'again', ask: 'again', 'mystery-again': 'again', 'slow-restart': 'again', inside: 'box', pack: 'box', 'slow-end': 'check',
   };
   const bench = $derived(game.view.key + '/' + game.round);
   $effect(() => {

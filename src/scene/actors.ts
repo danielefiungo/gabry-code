@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import type { Bit } from '../game/circuit';
 import type { View } from '../game/view';
 import { ROAD_Y, battery, legs, pieceBody, type Body } from './components';
-import { C, Label, Tweens, ball, box, disc, ease, mat, mesh, metal, rod, signal } from './kit';
+import { C, Label, Tweens, ball, box, disc, dispose, ease, mat, mesh, metal, rod, signal } from './kit';
 import type { Layout, XY } from './layout';
 
 const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
@@ -258,6 +258,7 @@ export class WireActor implements Flow {
   back = false;
   private base: THREE.Mesh;
   private over: THREE.Mesh | null = null;
+  private sleeve: THREE.Mesh | null = null;
   private key = '';
   constructor(private tw: Tweens, private radius = 0.1) {
     this.base = mesh(new THREE.BufferGeometry(), signal(0));
@@ -267,18 +268,36 @@ export class WireActor implements Flow {
     const k = [...a, ...b, za, zb].map((n) => n.toFixed(2)).join();
     if (k === this.key) return;
     this.key = k;
-    const h = Math.max(0.75, Math.abs(b[0] - a[0]) * 0.5), far = Math.hypot(b[0] - a[0], b[1] - a[1]), lift = Math.min(1.35, 0.35 + far * 0.16);
+    const dx = Math.abs(b[0] - a[0]), dy = b[1] - a[1], far = Math.hypot(dx, dy);
     // chi sale quasi in verticale si sposta di lato: due fili vicini non corrono uno sull'altro
-    const side = Math.abs(b[0] - a[0]) < 1.4 && b[1] - a[1] > 1.5 ? 0.95 : 0;
+    const side = dx < 0.8 && dy > 1.5 ? 0.95 : 0;
+    // chi va lontano in su o in giù tira dritto: dove due fili si incrociano si deve vedere una X
+    const h = b[0] - a[0] >= 0.8 && Math.abs(dy) > dx * 1.8 ? 0.3 : Math.max(0.75, dx * 0.5);
+    const lift = Math.min(1.35, 0.35 + far * 0.16) + (dy > 1.5 ? 0.45 : 0); // all'incrocio chi sale passa sopra
     this.curve = new THREE.CubicBezierCurve3(V(a[0], a[1], za), V(a[0] + h + side, a[1], za + lift), V(b[0] - h + side, b[1], zb + lift), V(b[0], b[1], zb));
     this.length = this.curve.getLength();
     this.base.geometry.dispose();
     this.base.geometry = new THREE.TubeGeometry(this.curve, 44, this.radius, 10);
+    this.wrap();
     if (this.over) {
       this.group.remove(this.over);
       this.over = null;
       this.travelling = false;
     }
+  }
+  /** Una guaina del colore della leva da cui parte il filo, vicino all'arrivo: dice da dove viene. */
+  mark(color: string | null) {
+    if (!color === !this.sleeve) return;
+    if (this.sleeve) dispose(this.sleeve);
+    this.sleeve = color ? mesh(new THREE.BufferGeometry(), mat(color, { rough: 0.45 })) : null;
+    if (this.sleeve) this.group.add(this.sleeve);
+    this.wrap();
+  }
+  private wrap() {
+    if (!this.sleeve) return;
+    const at = (d: number) => this.curve.getPointAt(Math.max(0, 1 - d / this.length));
+    this.sleeve.geometry.dispose();
+    this.sleeve.geometry = new THREE.TubeGeometry(new THREE.CatmullRomCurve3([1.04, 0.92, 0.8, 0.68].map(at)), 10, this.radius * 1.65, 12);
   }
   set(v: Bit | null, travel: boolean, selected: boolean) {
     const arriving = travel && this.value === null && v !== null;
