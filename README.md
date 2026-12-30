@@ -2,7 +2,7 @@
 
 **[Gioca](https://danielefiungo.github.io/gabry-code/)**
 
-Un gioco di logica per bambini curiosi, dai 7 anni in su. Si parte da un ponte che fa passare la corrente e si arriva a costruire una macchina che fa uno più uno. Ogni stella accende una lucina sul bordo del banco.
+Un gioco di logica per bambini curiosi, dai 7 anni in su. Si parte da un ponte che fa passare la corrente e si arriva a costruire una macchina che fa uno più uno.
 
 Funziona nel browser, su computer, tablet e telefono. Non ha pubblicità, account o server: i progressi restano nel browser di chi gioca.
 

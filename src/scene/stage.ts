@@ -2,10 +2,11 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { isOutput, partOf, type Bit, type Gate } from '../game/circuit';
 import { TWIN_LAMP, type View } from '../game/view';
-import { Bead, Bridges, Lever, Lights, PartActor, Pin, Plate, WIRE_Z, WireActor, type Flow } from './actors';
-import { C, Label, Tweens, box, disc, dispose, ease, gateBody, mat, mesh, pegTexture, rod, signal, woodTexture } from './kit';
+import { Bead, Bridges, Lever, PartActor, Pin, Plate, WIRE_Z, WireActor, type Flow } from './actors';
+import { C, Label, PITCH, Tweens, box, disc, dispose, ease, gateBody, holesTexture, mat, mesh, reflect, rod, signal } from './kit';
 import { Layout, type XY } from './layout';
 import { THINGS, type Thing } from './objects';
+import { SPREAD, scenery } from './scenery';
 
 export interface StageEvents {
   flip(i: number): void;
@@ -36,6 +37,8 @@ type Drag =
 
 const TILT = 0.44;
 const BEADS = 360;
+/** Altezza delle strisce + e −, sopra e sotto la zona di lavoro. */
+const RAIL = 0.7;
 const tmp = new THREE.Vector3();
 
 export class Stage {
@@ -53,10 +56,6 @@ export class Stage {
   /** il banco con tutto quello che ci sta sopra: scorre via intero quando ne arriva un altro */
   private deck = new THREE.Group();
   private bench = new THREE.Group();
-  private lights: Lights | null = null;
-  /** le stelle prese, livello per livello, e il livello in corso */
-  private stars: boolean[][] = [];
-  private level = -1;
   private levers: Lever[] = [];
   private links: THREE.Mesh[] = [];
   private lampLinks = new Map<string, THREE.Mesh>();
@@ -76,7 +75,6 @@ export class Stage {
   private key = '';
   private time = 0;
   private last = 0;
-  private boost = 0;
   private tick = 0;
   private slow = 0;
   private weak = 0;
@@ -86,8 +84,8 @@ export class Stage {
   private sized = '';
   private shot: Shot | null = null;
   private aim: Shot | null = null;
-  private wood: THREE.Texture;
-  private peg: THREE.Texture;
+  /** i fori della breadboard: zona di lavoro, plastica chiara, strisce + e − */
+  private holes: Record<'work' | 'side' | 'rail', THREE.Material>;
   calm = false;
 
   constructor(private canvas: HTMLCanvasElement, private ev: StageEvents) {
@@ -105,12 +103,13 @@ export class Stage {
     const pm = new THREE.PMREMGenerator(this.renderer);
     s.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
     s.environmentIntensity = 0.42;
+    reflect(s.environment);
     s.add(new THREE.HemisphereLight('#fff4e0', '#7a5a86', 1.15));
     const sun = new THREE.DirectionalLight('#fff0d6', 2.5);
     sun.position.set(-7, 8, 15);
     sun.castShadow = true;
     sun.shadow.mapSize.setScalar(2048);
-    Object.assign(sun.shadow.camera, { left: -12, right: 12, top: 9, bottom: -9, near: 2, far: 40 });
+    Object.assign(sun.shadow.camera, { left: -14, right: 14, top: 10, bottom: -10, near: 2, far: 40 });
     sun.shadow.normalBias = 0.03;
     sun.shadow.radius = 4;
     s.add(sun, this.root);
@@ -120,8 +119,12 @@ export class Stage {
     const t = mesh(new THREE.PlaneGeometry(222, 150), mat(C.dusk, { rough: 0.85 }), 0, 0, -0.62);
     t.castShadow = false;
     s.add(t);
-    this.wood = woodTexture('#edc588', '#a8672a');
-    this.peg = pegTexture();
+    const pierced = (map: THREE.Texture) => new THREE.MeshStandardMaterial({ map, roughness: 0.75 });
+    this.holes = {
+      work: pierced(holesTexture(C.board, '#0d434a', '#2b7e88')),
+      side: pierced(holesTexture(C.ivory, '#a8a394', '#dedacd')),
+      rail: pierced(holesTexture(C.ivory, '#635f55', '#e4e0d4', 6)),
+    };
 
     this.temp = new WireActor(this.tw, 0.1);
     this.temp.group.visible = false;
@@ -251,27 +254,57 @@ export class Stage {
     dispose(this.bench);
     this.bench = new THREE.Group();
     this.deck.add(this.bench);
-    const w = this.wood;
-    w.repeat.set(0.16, 0.16);
-    const frame = box(l.W, l.H, 0.6, new THREE.MeshStandardMaterial({ map: w, roughness: 0.6 }), 0, 0, -0.3, 0.22);
-    const bw = l.right - l.left, bh = l.H - 1.12;
-    const peg = this.peg;
-    peg.repeat.set(bw / 0.62, bh / 0.62);
-    const face = mesh(new THREE.PlaneGeometry(bw, bh), new THREE.MeshStandardMaterial({ map: peg, roughness: 0.7 }), l.left + bw / 2, 0, 0.066);
-    face.castShadow = false;
-    const edge = mat('#0f4a51', { rough: 0.6 });
-    this.bench.add(frame, box(bw + 0.16, bh + 0.16, 0.12, edge, l.left + bw / 2, 0, 0, 0.05), face);
-    this.lights = new Lights(this.stars, l.W, l.H, this.cam);
-    this.lights.mark(this.level);
-    this.bench.add(this.lights.group);
+    const plastic = mat(C.ivory, { rough: 0.75 }), edge = mat('#0f4a51', { rough: 0.6 });
+    /** una striscia di plastica forata, con i fori allineati ai bordi */
+    const strip = (kind: 'work' | 'side' | 'rail', cols: number, rows: number, x: number, y: number, z: number) => {
+      const g = new THREE.PlaneGeometry(cols * PITCH, rows * PITCH), uv = g.attributes.uv;
+      // la ripetizione sta nella forma: mentre un banco scorre via, quello nuovo usa la stessa texture
+      for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * (kind === 'rail' ? cols / 6 : cols), uv.getY(i) * rows);
+      const o = mesh(g, this.holes[kind], x, y, z);
+      o.castShadow = false;
+      this.bench.add(o);
+    };
+    const fit = (w: number) => Math.floor(w / PITCH);
+    this.bench.add(box(l.W, l.H, 0.6, plastic, 0, 0, -0.3, 0.1));
+    // gli incastri con cui le breadboard si uniscono tra loro
+    for (const y of [-0.32, 0, 0.32]) this.bench.add(box(0.3, 0.5, 0.42, plastic, l.W / 2 + 0.02, y * l.H, -0.32, 0.05));
+    for (const x of [-0.3, 0.3]) this.bench.add(box(0.5, 0.3, 0.42, plastic, x * l.W, -l.H / 2 - 0.02, -0.32, 0.05));
+    // i fori dei lati, sotto le leve e sotto le lampade
+    const bw = l.right - l.left, bh = l.H - 2 * RAIL, rows = fit(bh);
+    strip('side', fit(l.W - 0.3), rows, 0, 0, 0.004);
+    // le strisce + e −
+    for (const s of [-1, 1]) {
+      const y = s * (l.H / 2 - RAIL / 2 - 0.03), cols = Math.floor((l.W - 1.1) / PITCH / 6) * 6;
+      strip('rail', cols, 2, PITCH / 2, y, 0.004); // l'ultima colonna di ogni gruppo è vuota
+      for (const [d, c, sign] of [[1, '#dd4a3a', '+'], [-1, '#3d7fd6', '−']] as const) {
+        const line = box(l.W - 1.1, 0.035, 0.012, mat(c, { rough: 0.5 }), 0, y + d * 0.23, 0.004, 0.005);
+        line.castShadow = false;
+        this.bench.add(line);
+        for (const e of [-1, 1]) {
+          const t = new Label(0.3, 0.3, 120).text(sign, c);
+          t.position.set(e * (l.W / 2 - 0.32), y + d * 0.15, 0.02);
+          this.bench.add(t);
+        }
+      }
+    }
+    // la zona di lavoro, con la scanalatura in mezzo
+    this.bench.add(box(bw + 0.16, bh + 0.02, 0.12, edge, l.left + bw / 2, 0, 0, 0.05));
+    const work = mesh(new THREE.PlaneGeometry(bw, bh - 0.14), mat(C.board, { rough: 0.75 }), l.left + bw / 2, 0, 0.062);
+    work.castShadow = false;
+    this.bench.add(work);
+    const half = fit(bh / 2 - 0.22);
+    for (const s of [-1, 1]) strip('work', fit(bw - 0.1), half, l.left + bw / 2, s * (0.13 + (half * PITCH) / 2), 0.066);
+    const groove = box(bw, 0.13, 0.01, mat('#0c3f46', { rough: 0.8 }), l.left + bw / 2, 0, 0.064, 0.004);
+    groove.castShadow = false;
+    this.bench.add(groove);
+    const start = (this.view?.key ?? 'demo') === 'demo';
+    this.bench.add(scenery({ W: l.W, H: l.H, room: this.room(), start, upright: innerHeight > innerWidth }));
   }
 
-  /** Le stelle prese diventano lucine accese. */
-  progress(stars: boolean[][], level: number) {
-    this.stars = stars;
-    this.level = level;
-    this.lights?.set(stars);
-    this.lights?.mark(level);
+  /** Quanto tavolo resta a destra del banco, in unità della scena. */
+  private room() {
+    const h = this.hole, unit = innerHeight / (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)) * this.aim!.d);
+    return (innerWidth - h.x - h.w / 2) / unit - this.layout.W * 0.53; // il bordo vicino sembra un po' più largo
   }
 
   // ---------- disegno dello stato ----------
@@ -374,7 +407,7 @@ export class Stage {
     if (v.plates) {
       if (!this.plates.length) {
         this.plates = [new Plate('leve su', l.LW * 0.72, this.tw), new Plate(l.narrow ? 'dice' : 'la macchina dice', l.RW * 0.74, this.tw)];
-        const y = l.fromTop(0.85); // senza coprire le lucine
+        const y = l.fromTop(0.845); // senza coprire la striscia di fori
         this.plates[0].group.position.set(l.left - l.LW / 2 + 0.14, y, 0);
         this.plates[1].group.position.set(l.right + l.RW / 2 - 0.13, y, 0);
         this.deck.add(...this.plates.map((p) => p.group));
@@ -413,8 +446,8 @@ export class Stage {
     this.forget();
     this.fit(true);
     this.buildBench();
-    const next = this.deck, far = (innerWidth * this.layout.W) / this.hole.w;
-    this.cam.run(0.62, (k) => {
+    const next = this.deck, far = Math.max((innerWidth * this.layout.W) / this.hole.w, this.layout.W + SPREAD);
+    this.cam.run(0.75, (k) => {
       const up = Math.sin(Math.PI * k) * 1.6;
       old.position.set(-dir * far * k, 0, up);
       next.position.set(dir * far * (1 - k), 0, up);
@@ -715,7 +748,6 @@ export class Stage {
   /** Quattro misure: qualche scintilla dalla lampada, poi sempre più coriandoli. */
   celebrate(size: Party) {
     const small = size === 'small', n = { small: 22, round: 56, level: 130, chapter: 300 }[size];
-    this.boost = { small: 0.25, round: 0.5, level: 1, chapter: 1.6 }[size];
     if (this.calm) return;
     if (this.confetti) dispose(this.confetti.mesh);
     const colors = [C.on, C.coral, C.sky, C.pink, C.leverA, C.leverB];
@@ -743,8 +775,6 @@ export class Stage {
     this.time += dt;
     this.tw.tick(dt);
     this.cam.tick(dt);
-    this.boost = Math.max(0, this.boost - dt * 0.4);
-    if (!this.calm && this.boost) this.lights?.chase(this.time, this.boost);
     for (const a of this.lamps.values()) a.thing.tick?.(dt, this.time);
     for (const b of this.beads.values()) b.tick(this.time, this.calm);
     if (!this.calm) this.bridges?.tick(this.time);

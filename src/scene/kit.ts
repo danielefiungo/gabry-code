@@ -5,7 +5,7 @@ import type { Bit, Gate } from '../game/circuit';
 
 export const C = {
   ink: '#2a1a12', wood: '#e9bd7c', woodDark: '#b37a3f', board: '#17616a', deep: '#0c3a3f',
-  coral: '#f0643f', sky: '#5cbbee', pink: '#f59ab8', white: '#fbf5ea', on: '#ffd52e', off: '#0a2b2f', unknown: '#5b9da2',
+  coral: '#f0643f', sky: '#5cbbee', pink: '#f59ab8', white: '#fbf5ea', ivory: '#cbc7ba', on: '#ffd52e', off: '#0a2b2f', unknown: '#5b9da2',
   leverA: '#b394ea', leverB: '#86d6a0', brass: '#d9a441', dusk: '#3d2449', steel: '#c3cfcf',
 };
 export const GATE_COLOR: Record<Gate, string> = { AND: C.coral, OR: C.sky, NOT: C.pink, NAND: C.coral };
@@ -21,6 +21,32 @@ export function mat(color: string, o: { rough?: number; metal?: number; glow?: n
       m.emissiveIntensity = o.glow;
     }
     mats.set(k, m);
+  }
+  return m;
+}
+
+// ---------- metalli ----------
+const METALS = {
+  copper: ['#f0a178', 0.27, 1.15], brass: ['#e6b95f', 0.28, 1.15], steel: ['#b4bdc1', 0.3, 1.15],
+  satin: ['#7f8a90', 0.65, 1.4], // per le superfici larghe, dove l'acciaio lucido diventa bianco
+} as const;
+const metals = new Map<string, THREE.MeshStandardMaterial>();
+let room: THREE.Texture | null = null;
+let brushed: THREE.Texture | undefined;
+/** La stanza che si riflette nei metalli: da dare prima di costruire la scena. */
+export function reflect(t: THREE.Texture) {
+  room = t;
+  for (const m of metals.values()) m.envMap = t;
+}
+/** Metallo spazzolato: a differenza di mat() riflette la stanza. */
+export function metal(kind: keyof typeof METALS) {
+  let m = metals.get(kind);
+  if (!m) {
+    brushed ??= brushedTexture();
+    const [color, roughness, envMapIntensity] = METALS[kind];
+    m = new THREE.MeshStandardMaterial({ color, roughness, metalness: 1, map: brushed, envMap: room, envMapIntensity });
+    m.envMapRotation.x = -0.6; // girata quanto basta perché chi guarda non abbia il soffitto dritto negli occhi
+    metals.set(kind, m);
   }
   return m;
 }
@@ -184,7 +210,7 @@ export class Tweens {
 }
 
 // ---------- texture disegnate ----------
-function canvasTexture(w: number, h: number, draw: (g: CanvasRenderingContext2D) => void) {
+export function canvasTexture(w: number, h: number, draw: (g: CanvasRenderingContext2D) => void) {
   const c = document.createElement('canvas');
   c.width = w;
   c.height = h;
@@ -195,44 +221,37 @@ function canvasTexture(w: number, h: number, draw: (g: CanvasRenderingContext2D)
   t.anisotropy = 8;
   return t;
 }
-/** Legno chiaro con venature. */
-export function woodTexture(base: string, vein: string) {
-  let seed = 7;
-  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-  return canvasTexture(1024, 1024, (g) => {
-    g.fillStyle = base;
-    g.fillRect(0, 0, 1024, 1024);
-    g.strokeStyle = vein;
-    for (let i = 0; i < 26; i++) {
-      const y = rnd() * 1024, a = 2 + rnd() * 7;
-      g.globalAlpha = 0.08 + rnd() * 0.2;
-      g.lineWidth = 0.8 + rnd() * 2.4;
-      g.beginPath();
-      for (let x = 0; x <= 1024; x += 32) g.lineTo(x, y + Math.sin((x / 1024) * Math.PI * 2 * (1 + (i % 2)) + i) * a);
-      g.stroke();
+/** Righe sottili e fitte, come lascia la lima. */
+const brushedTexture = () =>
+  canvasTexture(256, 256, (g) => {
+    let seed = 11;
+    for (let y = 0; y < 256; y++) {
+      seed = (seed * 16807) % 2147483647;
+      const v = 214 + (seed % 42);
+      g.fillStyle = `rgb(${v},${v},${v})`;
+      g.fillRect(0, y, 256, 1);
     }
   });
-}
-export const pegTexture = () =>
-  canvasTexture(128, 128, (g) => {
-    g.fillStyle = C.board;
-    g.fillRect(0, 0, 128, 128);
-    g.fillStyle = '#0d434a';
-    g.beginPath();
-    g.arc(64, 64, 13, 0, 7);
-    g.fill();
-    g.strokeStyle = '#2b7e88';
-    g.lineWidth = 3;
-    g.beginPath();
-    g.arc(64, 65, 14, 0.3, Math.PI - 0.3);
-    g.stroke();
+/** Distanza tra i fori della breadboard, in unità della scena. */
+export const PITCH = 0.25;
+/** Fori quadrati della breadboard. Con n il disegno comprende n passi, l'ultimo senza foro: così sono le strisce + e −. */
+export const holesTexture = (base: string, hole: string, lip: string, n = 1) =>
+  canvasTexture(64 * n, 64, (g) => {
+    g.fillStyle = base;
+    g.fillRect(0, 0, 64 * n, 64);
+    for (let i = 0; i < Math.max(1, n - 1); i++) {
+      g.fillStyle = lip;
+      g.fillRect(i * 64 + 19, 20, 26, 28);
+      g.fillStyle = hole;
+      g.fillRect(i * 64 + 21, 20, 22, 23);
+    }
   });
-export const glowTexture = (rgb = '') =>
+export const glowTexture = () =>
   canvasTexture(256, 256, (g) => {
     const r = g.createRadialGradient(128, 128, 0, 128, 128, 128);
-    r.addColorStop(0, `rgba(${rgb || '255,226,130'},.95)`);
-    r.addColorStop(0.35, `rgba(${rgb || '255,205,80'},.42)`);
-    r.addColorStop(1, `rgba(${rgb || '255,190,40'},0)`);
+    r.addColorStop(0, 'rgba(255,226,130,.95)');
+    r.addColorStop(0.35, 'rgba(255,205,80,.42)');
+    r.addColorStop(1, 'rgba(255,190,40,0)');
     g.fillStyle = r;
     g.fillRect(0, 0, 256, 256);
   });

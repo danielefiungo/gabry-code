@@ -2,7 +2,7 @@
   import { onMount, untrack } from 'svelte';
   import { Sound } from './audio/audio';
   import type { Gate } from './game/circuit';
-  import { Game, LEVELS, levelIndex } from './game/game.svelte';
+  import { Game, levelIndex } from './game/game.svelte';
   import type { View } from './game/view';
   import { Stage, type Rect } from './scene/stage';
   import Icon from './ui/Icon.svelte';
@@ -44,7 +44,6 @@
           return r ? { x: r.x, y: r.y, w: r.width, h: r.height } : null;
         },
       });
-      progress(s);
       stage = s;
     } catch (e) {
       console.error(e);
@@ -77,12 +76,6 @@
     // fuori dal gioco nessun suono: il campanello, se suonava, si ferma
     untrack(() => sound.watch(playing && last?.key !== 'demo' ? last : null, v));
     last = v;
-  });
-
-  // una lucina accesa per ogni stella
-  const progress = (s: Stage) => s.progress(LEVELS.map((l) => game.stars(l.id)), game.screen === 'play' ? game.cur : -1);
-  $effect(() => {
-    if (stage) progress(stage);
   });
 
   const hole = (r: Rect) => stage?.setHole(r);

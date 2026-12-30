@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Bit } from '../game/circuit';
 import type { ObjectKind } from '../game/levels';
-import { C, Label, ball, box, disc, ease, glowTexture, mat, mesh, type Tweens } from './kit';
+import { C, Label, ball, box, disc, ease, glowTexture, mat, mesh, metal, type Tweens } from './kit';
 
 export interface Thing {
   group: THREE.Group;
@@ -33,23 +33,29 @@ class Light {
   }
 }
 
+/** Vetro, filamento e attacco a vite. */
+export function bulbShape(glass: THREE.Material, wire: THREE.Material) {
+  const g = new THREE.Group();
+  const pts = [[0, 1.02], [0.3, 0.97], [0.58, 0.78], [0.72, 0.45], [0.7, 0.12], [0.52, -0.22], [0.34, -0.48], [0.3, -0.62]].map(([x, y]) => new THREE.Vector2(x, y));
+  const fil = new THREE.CatmullRomCurve3([[-0.14, -0.5], [-0.2, 0.1], [-0.07, 0.3], [0.07, 0.1], [0.2, 0.3], [0.14, -0.5]].map(([x, y]) => new THREE.Vector3(x, y, 0)));
+  g.add(mesh(new THREE.LatheGeometry(new THREE.SplineCurve(pts).getPoints(36), 36), glass), mesh(new THREE.TubeGeometry(fil, 40, 0.03, 8), wire));
+  for (let i = 0; i < 3; i++) {
+    const r = mesh(new THREE.TorusGeometry(0.3 - i * 0.02, 0.075, 10, 28), metal('steel'), 0, -0.68 - i * 0.14);
+    r.rotation.x = Math.PI / 2;
+    g.add(r);
+  }
+  g.add(mesh(new THREE.CylinderGeometry(0.28, 0.2, 0.42, 24), metal('steel'), 0, -0.86));
+  return g;
+}
+
 function bulb(tw: Tweens): Thing {
   const group = new THREE.Group();
   const off = new THREE.Color('#dcebe8'), on = new THREE.Color('#6b4c00'), black = new THREE.Color('#000'), hotc = new THREE.Color('#ffd94f');
   const glass = new THREE.MeshStandardMaterial({ color: off, roughness: 0.12, metalness: 0, transparent: true, opacity: 0.8 });
-  const pts = [[0, 1.02], [0.3, 0.97], [0.58, 0.78], [0.72, 0.45], [0.7, 0.12], [0.52, -0.22], [0.34, -0.48], [0.3, -0.62]].map(([x, y]) => new THREE.Vector2(x, y));
-  const g = new THREE.LatheGeometry(new THREE.SplineCurve(pts).getPoints(36), 36);
-  group.add(mesh(g, glass, 0, 0, 0.72));
-  const fil = new THREE.CatmullRomCurve3([[-0.14, -0.5], [-0.2, 0.1], [-0.07, 0.3], [0.07, 0.1], [0.2, 0.3], [0.14, -0.5]].map(([x, y]) => new THREE.Vector3(x, y, 0)));
   const fm = new THREE.MeshStandardMaterial({ color: '#7b5a3a' });
-  group.add(mesh(new THREE.TubeGeometry(fil, 40, 0.03, 8), fm, 0, 0, 0.72));
-  for (let i = 0; i < 3; i++) {
-    const r = mesh(new THREE.TorusGeometry(0.3 - i * 0.02, 0.075, 10, 28), mat('#8a979b', { rough: 0.3, metal: 0.8 }), 0, -0.68 - i * 0.14, 0.72);
-    r.rotation.x = Math.PI / 2;
-    group.add(r);
-  }
-  const base = mesh(new THREE.CylinderGeometry(0.28, 0.2, 0.42, 24), mat('#6f7d82', { rough: 0.35, metal: 0.7 }), 0, -0.86, 0.72);
-  group.add(base, box(0.9, 0.34, 0.5, mat(C.woodDark), 0, -1.1, 0.25));
+  const shape = bulbShape(glass, fm);
+  shape.position.z = 0.72;
+  group.add(shape, box(0.9, 0.34, 0.5, mat(C.woodDark), 0, -1.1, 0.25));
   const light = new Light(5.4, 13, 1.1);
   light.group.position.y = 0.35;
   group.add(light.group);
