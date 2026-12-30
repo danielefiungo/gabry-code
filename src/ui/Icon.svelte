@@ -1,5 +1,5 @@
 <script lang="ts">
-  let { name, off = false }: { name: 'map' | 'music' | 'sound' | 'undo' | 'step' | 'play' | 'home' | 'gear' | 'check' | 'again' | 'next' | 'power' | 'bulb' | 'table' | 'box'; off?: boolean } = $props();
+  let { name, off = false }: { name: 'map' | 'music' | 'sound' | 'undo' | 'step' | 'play' | 'home' | 'gear' | 'check' | 'again' | 'next' | 'power' | 'bulb' | 'table' | 'box' | 'book' | 'close'; off?: boolean } = $props();
   const paths = {
     map: 'M4 6l5-2 6 2 5-2v14l-5 2-6-2-5 2zM9 4v14M15 6v14',
     music: 'M9 18V5l11-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM20 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z',
@@ -14,6 +14,8 @@
     bulb: 'M9.5 18.5h5M10.5 21.5h3M12 2.5a6.5 6.5 0 0 1 3.8 11.8c-.8.6-1.1 1.2-1.1 2H9.3c0-.8-.3-1.4-1.1-2A6.5 6.5 0 0 1 12 2.5z',
     table: 'M4 5h16v14H4zM4 10h16M4 14.5h16M12 5v14',
     box: 'M4 8l8-4.5L20 8v8.5L12 21l-8-4.5zM4 8l8 4.5L20 8M12 12.5V21',
+    book: 'M7 3h12v18H7a2.5 2.5 0 0 1-2.5-2.5v-13A2.5 2.5 0 0 1 7 3zM9 3v18M12.5 8H16M12.5 12H16',
+    close: 'M5.5 5.5l13 13M18.5 5.5l-13 13',
     home: 'M4 11l8-7 8 7v9h-5v-6H9v6H4z',
     gear: 'M10.1 5.0L10.3 2.1L13.7 2.1L13.9 5.0L15.6 5.6L17.8 3.8L20.2 6.2L18.4 8.4L19.0 10.1L21.9 10.3L21.9 13.7L19.0 13.9L18.4 15.6L20.2 17.8L17.8 20.2L15.6 18.4L13.9 19.0L13.7 21.9L10.3 21.9L10.1 19.0L8.4 18.4L6.2 20.2L3.8 17.8L5.6 15.6L5.0 13.9L2.1 13.7L2.1 10.3L5.0 10.1L5.6 8.4L3.8 6.2L6.2 3.8L8.4 5.6zM15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0z',
   };

@@ -1,17 +1,12 @@
 <script lang="ts">
-  import { ALL_COMPS, ALL_GATES, COMPS, GATES, rowKey, type Bit, type Piece } from '../game/circuit';
-  import { LEVELS, TRICKS, levelIndex, type Column, type Game, type Page } from '../game/game.svelte';
+  import { ALL_COMPS, ALL_GATES, COMPS, GATES, type Piece } from '../game/circuit';
+  import { LEVELS, TRICKS, levelIndex, type Game, type Page } from '../game/game.svelte';
   import MiniTable from './MiniTable.svelte';
+  import Prove from './Prove.svelte';
   import Star from './Star.svelte';
   import TrickPicture from './TrickPicture.svelte';
   let { game, thumbs }: { game: Game; thumbs: Record<Piece, string> } = $props();
   const pages: [Page, string][] = [['prove', 'Prove'], ['pezzi', 'Pezzi'], ['trucchi', 'Trucchi'], ['stelle', 'Stelle']];
-  const tint = (c: Column, r: Bit[]) => {
-    const v = game.cell(c, r) ?? null;
-    if (v === null) return 'q';
-    const wanted = game.goal(c, r);
-    return (v ? 'y' : '') + (wanted !== null && v !== wanted ? ' no' : '');
-  };
   const stars = $derived(game.stars(game.level.id));
   const canProbe = $derived(game.inner.some((i) => !game.probes.includes(i)));
 </script>
@@ -28,18 +23,7 @@
     </div>
     <!-- le prove restano sempre al loro posto; in verticale le altre pagine ci scendono sopra -->
     <div class={{ page: true, under: game.page !== 'prove' }}>
-        <table class={{ many: game.columns.length > 5 }}>
-          <thead><tr>{#each game.columns as c, i (c.id + i)}<th class={{ hot: game.stepColumn === c.id }}>{game.columns.length > 4 ? c.head.replace('filo ', '') : c.head}{#if c.sub && game.columns.length < 6}<br />{c.sub}{/if}</th>{/each}</tr></thead>
-          <tbody>
-            {#each game.rows as r (rowKey(r))}
-              <tr class={{ now: rowKey(r) === rowKey(game.levers) }} onclick={() => game.setRow(r)}>
-                {#each game.columns as c, i (c.id + i)}
-                  <td class={tint(c, r)}>{#if c.arrow}{game.cell(c, r) ? '→' : '←'}{:else}{game.cell(c, r) ?? '?'}{/if}</td>
-                {/each}
-              </tr>
-            {/each}
-          </tbody>
-        </table>
+        <Prove {game} />
         <p class="key">{game.counting ? 'A e B: 1 = su, 0 = giù. Le altre colonne contano.' : '1 = su, acceso. 0 = giù, spento.'}</p>
         {#if game.columns.some((c) => c.arrow)}<p class="key arrow">→ = la freccia guarda la lampada.</p>{/if}
         {#if canProbe}<p class="key"><b>Tocca una pallina con la lettera</b>: quel filo entra nel quaderno.</p>{/if}
@@ -108,17 +92,6 @@
   .tabs [aria-pressed='true'] { background: var(--ink); color: #fff; }
   .tabs [data-tab='stelle'][aria-pressed='true'] { background: var(--wood); box-shadow: inset 0 0 0 2px var(--ink); }
   .under { display: none; }
-  table { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 5px; text-align: center; }
-  th { font-size: 13px; font-weight: 600; line-height: 1.15; vertical-align: bottom; padding: 2px 0; }
-  th.hot { background: var(--ink); color: #fff; border-radius: 7px; }
-  td { height: 42px; border-radius: 10px; font-size: 21px; font-weight: 800; background: var(--deep); color: #fff; transition: background 0.2s; }
-  td.y { background: var(--on); color: var(--ink); }
-  td.q { background: none; color: #2a1a1288; box-shadow: inset 0 0 0 2px #2a1a1250; }
-  /* sbagliato: il colore del valore resta, con un bordo e una croce */
-  td.no { position: relative; box-shadow: inset 0 0 0 4px var(--coral); }
-  td.no::after { content: '×'; position: absolute; right: -5px; top: -7px; width: 21px; height: 21px; border-radius: 50%; background: var(--coral); color: var(--ink); font-size: 18px; line-height: 20px; }
-  tbody tr { cursor: pointer; }
-  tr.now td { outline: 3px solid var(--ink); outline-offset: -1px; }
   .key { font-size: 14px; margin: 6px 4px 0; line-height: 1.35; }
   .cards { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 8px; text-align: center; font-size: 14px; line-height: 1.3; }
   .cards img { display: block; width: 92px; height: auto; margin: 0 auto 2px; }
@@ -146,8 +119,6 @@
     .book::before { display: none; }
     .tabs { margin: 0 44px 4px; gap: 4px; }
     .tabs button { font-size: 14px; border-radius: 12px; }
-    table { border-spacing: 4px 3px; }
-    td { height: clamp(26px, 3.9vh, 42px); font-size: 17px; border-radius: 8px; }
     .key { font-size: 13px; margin-top: 3px; }
     .under { display: block; visibility: hidden; }
     .sheet { position: absolute; left: 0; right: 0; top: calc(52px + var(--safe-t)); min-height: calc(100% - 52px - var(--safe-t)); max-height: calc(var(--floor) - 96px - var(--safe-t)); padding: 8px 14px 14px; background: var(--paper); border-radius: 0 0 20px 20px; box-shadow: 0 5px 0 var(--edge), 0 18px 26px #0006; }
@@ -164,18 +135,19 @@
     .shut button { font-size: 14px; min-height: 44px; padding: 6px 12px; box-shadow: none; }
   }
   @media (max-width: 349px) { .tabs button { font-size: 12.5px; } }
-  /* schermi bassi: la spiegazione dei numeri lascia il posto al banco */
-  @media (max-width: 599px) and (max-height: 739px), (max-height: 360px) { .key:not(.arrow) { display: none; } }
-  @media (max-width: 599px) and (min-height: 521px) and (max-height: 639px) {
-    .tabs { margin-bottom: 1px; }
-    .tabs button { min-height: 40px; }
-    table { border-spacing: 4px 2px; }
-    td { height: 23px; font-size: 16px; border-radius: 7px; }
+  @media (max-height: 360px) { .key:not(.arrow) { display: none; } }
+  /* telefono in verticale: qui il quaderno è un foglio aperto apposta, con tutto lo spazio che gli serve */
+  @media (max-width: 599px) and (min-height: 521px) {
+    .book { padding: 12px 12px 14px; }
+    .tabs { margin: 0 0 8px; }
+    .under { display: none; }
+    .sheet { position: static; min-height: 0; max-height: none; padding: 4px 2px; background: none; box-shadow: none; }
+    .cards { grid-template-columns: 1fr 1fr; font-size: 14px; }
+    .shut { margin-inline: 4px; }
   }
   @media (min-width: 600px) and (max-width: 899px) and (orientation: portrait) {
     .book { padding-inline: 20px; }
     .tabs button { font-size: 17px; }
-    td { font-size: 21px; }
     .key { font-size: 15px; }
     .cards { font-size: 15px; }
     .trick { grid-template-columns: 230px 1fr; font-size: 17px; align-content: center; }
@@ -185,11 +157,6 @@
     .book::before { left: 5px; }
     .tabs { grid-template-columns: 1fr 1fr; gap: 4px; margin-bottom: 4px; }
     .tabs button { min-height: 36px; font-size: 14px; }
-    table { border-spacing: 4px 3px; }
-    th { font-size: 11px; }
-    .many { border-spacing: 2px 3px; }
-    .many th { font-size: 10px; }
-    td { height: 29px; font-size: 17px; border-radius: 8px; }
     .key { font-size: 12.5px; margin-top: 3px; }
     .cards img { width: 100%; max-width: 92px; }
     .cards { font-size: 13px; }

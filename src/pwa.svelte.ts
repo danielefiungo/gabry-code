@@ -49,9 +49,10 @@ export async function comeBack(playing: boolean) {
 
 /** Se iOS accorcia la pagina (vedi app.css), la barretta per uscire sta già nella fascia sotto: il margine per lei non serve. */
 function trimBottom() {
-  const root = document.documentElement;
+  const root = document.documentElement, page = Math.min(innerHeight, root.clientHeight);
   const top = parseFloat(getComputedStyle(root).getPropertyValue('--safe-t')) || 0;
-  const short = innerHeight > innerWidth && top > 0 && Math.abs(screen.height - innerHeight - top) < 4;
+  // la pagina comincia sotto l'orologio (top) e non arriva in fondo: manca almeno l'altezza della barretta
+  const short = innerHeight > innerWidth && top > 0 && screen.height - page > 24;
   if (short) root.style.setProperty('--safe-b', '0px');
   else root.style.removeProperty('--safe-b');
 }
@@ -59,7 +60,10 @@ function trimBottom() {
 export function startPwa() {
   if (nav.standalone) {
     trimBottom();
-    addEventListener('resize', trimBottom);
+    // all'avvio le misure giuste possono arrivare dopo, e non sempre con un «resize»
+    new ResizeObserver(trimBottom).observe(document.documentElement);
+    for (const e of ['resize', 'pageshow', 'load']) addEventListener(e, trimBottom);
+    for (const ms of [300, 1500]) setTimeout(trimBottom, ms);
   }
   // un'app installata chiede al browser di non buttare via i progressi quando manca spazio
   if (installed) void navigator.storage?.persist?.();

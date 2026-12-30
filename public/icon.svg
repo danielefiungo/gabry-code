@@ -1,26 +1,40 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
   <defs>
-    <radialGradient id="tavolo" cx="256" cy="205" r="330" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#e59a3c" /><stop offset=".5" stop-color="#9a5a30" /><stop offset="1" stop-color="#5a331b" />
+    <radialGradient id="base" cx="256" cy="190" r="360" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#3f9ea3" /><stop offset=".5" stop-color="#1b6b74" /><stop offset="1" stop-color="#0c3a3f" />
     </radialGradient>
-    <radialGradient id="vetro" cx="232" cy="176" r="165" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#fffbe0" /><stop offset=".5" stop-color="#ffe15a" /><stop offset="1" stop-color="#ffb81f" />
+    <radialGradient id="luce" cx="256" cy="176" r="250" gradientUnits="userSpaceOnUse">
+      <stop offset=".4" stop-color="#fff0a8" stop-opacity=".75" /><stop offset=".6" stop-color="#ffe27a" stop-opacity=".28" /><stop offset="1" stop-color="#ffe27a" stop-opacity="0" />
     </radialGradient>
+    <radialGradient id="led" cx="226" cy="140" r="215" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#fffbe0" /><stop offset=".45" stop-color="#ffe15a" /><stop offset="1" stop-color="#ffb01a" />
+    </radialGradient>
+    <linearGradient id="metallo"><stop offset="0" stop-color="#f4f8f8" /><stop offset=".4" stop-color="#d3dcdd" /><stop offset="1" stop-color="#7f8d90" /></linearGradient>
+    <pattern id="fori" x="7" y="7" width="48" height="48" patternUnits="userSpaceOnUse"><rect width="18" height="18" rx="5" fill="#082c30" fill-opacity=".7" /></pattern>
     <clipPath id="bordo"><rect width="512" height="512" rx="112" /></clipPath>
   </defs>
   <g clip-path="url(#bordo)">
-    <rect width="512" height="512" fill="url(#tavolo)" />
-    <path d="M-20 424H532" stroke="#24120a" stroke-opacity=".45" stroke-width="46" transform="translate(0 14)" />
-    <path d="M-20 420H532" stroke="#ffd52e" stroke-width="46" />
-    <path d="M-20 408H532" stroke="#fff0a0" stroke-width="8" />
-    <g fill="#fff"><circle cx="44" cy="420" r="12" /><circle cx="118" cy="420" r="12" /><circle cx="394" cy="420" r="12" /><circle cx="468" cy="420" r="12" /></g>
-    <rect x="172" y="384" width="168" height="66" rx="16" fill="#a93a1d" />
-    <rect x="172" y="378" width="168" height="60" rx="16" fill="#f0643f" />
-    <path d="M256 62c-74 0-130 56-130 126 0 46 24 78 48 104 14 16 22 28 22 44h120c0-16 8-28 22-44 24-26 48-58 48-104 0-70-56-126-130-126z" fill="url(#vetro)" />
-    <path d="M222 330l-20-104 32 34 22-40 22 40 32-34-20 104" fill="none" stroke="#c8641a" stroke-width="15" stroke-linecap="round" stroke-linejoin="round" />
-    <path d="M160 176c4-38 28-66 62-76" fill="none" stroke="#fff" stroke-width="20" stroke-linecap="round" />
-    <rect x="192" y="322" width="128" height="26" rx="13" fill="#f4f1ec" />
-    <rect x="198" y="346" width="116" height="24" rx="12" fill="#c9c3cc" />
-    <rect x="204" y="366" width="104" height="20" rx="10" fill="#8f8796" />
+    <!-- la breadboard: la zona di lavoro e, in basso, la fascia con la linea rossa -->
+    <rect width="512" height="512" fill="url(#base)" />
+    <rect width="512" height="512" fill="url(#fori)" />
+    <rect width="512" height="512" fill="url(#luce)" />
+    <rect y="414" width="512" height="98" fill="#06262a" fill-opacity=".45" />
+    <rect y="426" width="512" height="86" fill="#f3ead6" />
+    <rect y="442" width="512" height="12" fill="#e5483a" />
+    <g fill="#5d584e"><rect x="55" y="470" width="18" height="18" rx="5" /><rect x="103" y="470" width="18" height="18" rx="5" /><rect x="151" y="470" width="18" height="18" rx="5" /><rect x="199" y="470" width="18" height="18" rx="5" /><rect x="247" y="470" width="18" height="18" rx="5" /><rect x="295" y="470" width="18" height="18" rx="5" /><rect x="343" y="470" width="18" height="18" rx="5" /><rect x="391" y="470" width="18" height="18" rx="5" /><rect x="439" y="470" width="18" height="18" rx="5" /></g>
+    
+    <!-- i piedini, infilati in due fori -->
+    <g fill="#061f22"><rect x="194" y="379" width="28" height="22" rx="7" /><rect x="290" y="379" width="28" height="22" rx="7" /></g>
+    <path d="M197 262h22V390h-22z" fill="url(#metallo)" />
+    <path d="M293 262h22V390h-22z" fill="url(#metallo)" />
+    <!-- il LED: ha la stessa sagoma della porta AND girata in su -->
+    <path d="M156 272V144a100 100 0 0 1 200 0V272z" fill="url(#led)" />
+    <g fill="#c8641a" stroke="#c8641a" stroke-width="8" stroke-linejoin="round"><path d="M312 262V176H248l46 40V262z" /><path d="M200 262v-72h20l14 18-18 18v36z" /></g>
+    <path d="M214 188c4-26 24-34 44-20" fill="none" stroke="#c8641a" stroke-width="7" stroke-linecap="round" />
+    <circle cx="262" cy="168" r="17" fill="#fff" />
+    <path d="M186 150c0-38 20-62 50-72" fill="none" stroke="#fff" stroke-width="20" stroke-linecap="round" />
+    <rect x="130" y="268" width="252" height="44" rx="16" fill="#d97a0c" />
+    <rect x="130" y="260" width="252" height="38" rx="16" fill="#ffcb2b" />
+    <path d="M150 271h212" stroke="#fff0a0" stroke-width="7" stroke-linecap="round" />
   </g>
 </svg>

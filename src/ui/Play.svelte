@@ -9,6 +9,7 @@
   import LeverCard from './LeverCard.svelte';
   import MiniTable from './MiniTable.svelte';
   import Notebook from './Notebook.svelte';
+  import Prove from './Prove.svelte';
   import Star from './Star.svelte';
   import { Cues, FADE } from './cues.svelte';
 
@@ -23,26 +24,33 @@
     oncall: (t: Turn, strong: boolean) => void;
   } = $props();
 
-  let hole: HTMLDivElement;
+  // le stesse misure delle regole in fondo al file e in Notebook.svelte
+  const upright = new MediaQuery('(max-width: 899px) and (orientation: portrait), (max-width: 699px) and (min-height: 521px)');
+  const lying = new MediaQuery('(max-height: 520px) and (orientation: landscape)');
+  /** telefono in verticale: il quaderno è un taccuino accanto all'obiettivo, e si apre in grande solo quando serve */
+  const slim = new MediaQuery('(max-width: 599px) and (min-height: 521px)');
+  const phone = $derived(upright.current || lying.current);
+
+  let hole: HTMLDivElement, air: HTMLDivElement;
+  /** sul telefono il banco è largo quanto lo schermo: lo spazio che avanza sopra è per le risposte, così non lo coprono */
+  let room = $state(0);
   /** dove finisce il banco: le pagine del quaderno che scendono si fermano prima */
   let floor = $state(0);
   $effect(() => {
     const report = () => {
+      const a = air.getBoundingClientRect();
+      room = slim.current ? Math.round(Math.max(0, Math.min(76, a.height - a.width * 0.8))) : 0;
+      hole.style.marginTop = room + 'px';
       const r = hole.getBoundingClientRect();
       floor = r.bottom;
       onhole({ x: r.x, y: r.y, w: r.width, h: r.height });
     };
     const ro = new ResizeObserver(report);
-    ro.observe(hole);
+    ro.observe(air);
     ro.observe(document.body);
     report();
     return () => ro.disconnect();
   });
-
-  // le stesse misure delle regole in fondo al file e in Notebook.svelte
-  const upright = new MediaQuery('(max-width: 899px) and (orientation: portrait), (max-width: 699px) and (min-height: 521px)');
-  const lying = new MediaQuery('(max-height: 520px) and (orientation: landscape)');
-  const phone = $derived(upright.current || lying.current);
 
   const mystery = $derived(game.level.kind === 'mystery');
 
@@ -76,12 +84,28 @@
     // il tocco era per le prove appena finite: finché i tocchi continuano, si aspetta
     const now = performance.now();
     if (id === 'next' && now - won < 900) return void (won = Math.max(won, now - 400));
-    if (id === 'tables' && phone) game.page = game.page === 'pezzi' ? 'prove' : 'pezzi';
+    if (id === 'tables' && slim.current) {
+      game.page = 'pezzi';
+      opened = true;
+    } else if (id === 'tables' && phone) game.page = game.page === 'pezzi' ? 'prove' : 'pezzi';
     else game.act(id);
   }
+  /** sul telefono in verticale: il quaderno grande, sopra il banco */
+  let opened = $state(false);
+  let bookButton: HTMLButtonElement | undefined = $state();
+  $effect(() => {
+    void [bench, game.bookHidden];
+    opened = false;
+  });
+  // un trucco nuovo non apre il quaderno da solo: si fa notare il suo pulsante
+  $effect(() => {
+    if (game.page === 'trucchi') untrack(() => bookButton && !opened && beckon(bookButton, true, 1600));
+  });
   /** In verticale le altre pagine del quaderno scendono sopra il banco: un tocco sul banco le richiude. */
   function uncover(e: PointerEvent) {
-    if (upright.current && game.page !== 'prove' && (e.target as HTMLElement).tagName === 'CANVAS') game.page = 'prove';
+    if ((e.target as HTMLElement).tagName !== 'CANVAS' || !upright.current) return;
+    if (slim.current) opened = false;
+    else if (game.page !== 'prove') game.page = 'prove';
   }
 
   let root: HTMLDivElement, order: HTMLElement;
@@ -152,7 +176,12 @@
   <!-- la scheda di lavoro: che cosa c'è da fare, sempre qui -->
   <section class={{ order: true, done: game.finished }} bind:this={order}>
     <div class="text">
-      {#key game.title}<h2><small>{game.cur + 1}</small><b>{game.title}</b>{#if game.loose}<em>{game.parts.length === 1 ? '1 pezzo' : `${game.parts.length} pezzi`}</em>{/if}</h2>{/key}
+      {#if slim.current}
+        <div class={{ peek: true, shut: game.bookHidden }} style:--rows={game.rows.length}>
+          {#if game.bookHidden}<button onclick={() => game.openBook()}>Apri il quaderno</button>
+          {:else}<Prove {game} mini /><button class="cover" aria-label="Apri il quaderno grande" onclick={() => (opened = true)}></button>{/if}
+        </div>
+      {:else}{#key game.title}<h2><small>{game.cur + 1}</small><b>{game.title}</b>{#if game.loose}<em>{game.parts.length === 1 ? '1 pezzo' : `${game.parts.length} pezzi`}</em>{/if}</h2>{/key}{/if}
       <p class="task" aria-live="polite">{#if goal.why}{goal.why}{' '}{/if}<b class="move">{goal.move}</b></p>
       {#if mystery}
         <div class="streak">Di fila {#each [0, 1, 2] as i}<u class={{ y: i < game.streak }}></u>{/each}</div>
@@ -163,14 +192,21 @@
     </div>
     {#if game.finished}<i class="stamp">Fatto!</i>{/if}
   </section>
-  <nav>{@render controls()}</nav>
+  <nav>
+    {@render controls()}
+    {#if slim.current}
+      <h2><small>{game.cur + 1}</small><span><b>{game.title}</b><i>{#each game.stars(game.level.id) as s}<Star on={s} size={14} />{/each}{#if game.loose}<em>{game.parts.length === 1 ? '1 pezzo' : `${game.parts.length} pezzi`}</em>{/if}</i></span></h2>
+      <button class="ic flip" bind:this={bookButton} aria-label={opened ? 'Chiudi il quaderno' : 'Apri il quaderno'} aria-expanded={opened} onclick={() => (opened = !opened)}><Icon name={opened ? 'close' : 'book'} /></button>
+    {/if}
+  </nav>
 
-  <div class="hole" bind:this={hole}>
+  <div class="hole" bind:this={hole}></div>
+  <div class="air" bind:this={air}>
     {#if cues.stars.length}
       <div class="toast" out:fade={{ duration: FADE }}>{#each cues.stars as t}<span><Star on={true} size={34} /><i>Stella presa!<b>{t}</b></i></span>{/each}</div>
     {/if}
-    <!-- le risposte escono dalla scheda; in basso se quello di cui parlano sta in alto -->
-    <div class={{ talk: true, low: said?.low, count: game.counting, aside: pressing }} role="status">
+    <!-- le risposte stanno appena sotto la scheda; in basso se quello di cui parlano sta in alto -->
+    <div class={{ talk: true, low: said?.low && room < 56, count: game.counting, aside: pressing }} role="status">
       {#if said}
         {#key said.tone === 'calm' ? 'calm' : said.n + said.text}
           <button class={['bubble', said.tone]} onclick={() => cues.close()}>
@@ -208,7 +244,7 @@
   {/if}
 
   <div class="side">
-    <aside><Notebook {game} {thumbs} /></aside>
+    {#if !slim.current || opened}<aside><Notebook {game} {thumbs} /></aside>{/if}
     <!-- i pulsanti stanno sempre qui: quello giallo porta avanti, gli altri aiutano -->
     <div class="actions">
       {#each game.actions as a (a.id)}
@@ -223,18 +259,18 @@
 <style>
   /* Tutto sta appoggiato sul tavolo. Si legge sulla carta (la scheda in alto, il quaderno a destra), si prende dalla cassetta
      sotto il banco, si preme in basso a destra. */
-  .play { position: fixed; inset: 0; display: grid; gap: 8px 16px; padding: calc(12px + var(--safe-t)) 16px calc(14px + var(--safe-b)); pointer-events: none; grid-template: 'order nav' auto 'order side' auto 'hole side' minmax(0, 1fr) 'box side' auto / minmax(0, 1fr) 316px; }
+  .play { --lift: 0 9px 20px #1a0c0470; position: fixed; inset: 0; display: grid; gap: 8px 16px; padding: calc(12px + var(--safe-t)) 16px calc(14px + var(--safe-b)); pointer-events: none; grid-template: 'order nav' auto 'order side' auto 'hole side' minmax(0, 1fr) 'box side' auto / minmax(0, 1fr) 316px; }
   .play > * { pointer-events: auto; }
   nav { grid-area: nav; z-index: 4; display: flex; justify-content: space-between; }
   .play > .side { grid-area: side; display: flex; flex-direction: column; gap: 18px; min-height: 0; pointer-events: none; }
   .side > * { pointer-events: auto; }
   aside { flex: 0 1 auto; display: flex; min-height: 0; }
   aside > :global(*) { flex: 1; max-height: 100%; }
-  .hole { grid-area: hole; position: relative; }
-  .play > .hole, .hole > :global(*) { pointer-events: none; }
+  .hole, .air { grid-area: hole; position: relative; }
+  .play > .hole, .play > .air, .air > :global(*) { pointer-events: none; }
 
   /* la scheda di lavoro: un cartellino di carta fermato con il nastro, come i disegni sul tavolo */
-  .order { grid-area: order; position: relative; z-index: 3; display: flex; align-items: center; gap: 16px; min-height: 108px; margin: 6px 4px 0; padding: 13px 22px 15px 20px; background: #fffdf6; border-radius: 5px; box-shadow: 0 1px 0 #d9c8a6, 0 9px 20px #1a0c0470; }
+  .order { grid-area: order; position: relative; z-index: 3; display: flex; align-items: center; gap: 16px; min-height: 108px; margin: 6px 4px 0; padding: 13px 22px 15px 20px; background: #fffdf6; border-radius: 5px; box-shadow: 0 1px 0 #d9c8a6, var(--lift); }
   .order::before, .order::after { content: ''; position: absolute; top: -9px; width: 74px; height: 22px; background: #e8d9b4d9; box-shadow: 0 1px 2px #0003; }
   .order::before { left: -20px; transform: rotate(-24deg); }
   .order::after { right: -20px; transform: rotate(24deg); }
@@ -254,24 +290,24 @@
   label { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 16px; white-space: nowrap; }
   input { font: 600 17px Lexend, sans-serif; flex: 0 1 9em; width: 0; padding: 6px 10px; border: 2px solid var(--ink); border-radius: 8px; text-transform: uppercase; color: var(--ink); background: #fff; }
 
-  /* le risposte: foglietti che escono da sotto la scheda */
-  .toast, .talk { position: absolute; inset: 6px 0 auto; z-index: 2; display: grid; justify-items: center; gap: 6px; }
-  .toast { z-index: 4; }
+  /* le risposte: foglietti appoggiati davanti alla scheda, con la sua stessa ombra */
+  .toast, .talk { position: absolute; inset: 6px 0 auto; z-index: 4; display: grid; justify-items: center; gap: 6px; }
+  .toast { z-index: 5; }
   .toast span { display: flex; align-items: center; gap: 8px; background: var(--paper); padding: 6px 18px 6px 10px; border-radius: 24px; box-shadow: 0 6px 18px #0006; animation: pop 0.5s cubic-bezier(0.3, 1.7, 0.5, 1) both; }
   .toast i { font: 400 14px/1.25 Lexend, sans-serif; }
   .toast b { display: block; font-size: 17px; font-weight: 600; }
   .talk { transition: opacity 0.15s; }
   .talk.low { inset: auto 0 8px; }
   .talk.aside { opacity: 0.25; }
-  .bubble { pointer-events: auto; position: relative; display: flex; align-items: center; gap: 11px; min-height: 0; max-width: min(100%, 660px); padding: 10px 18px 10px 11px; font-weight: 400; font-size: 18px; line-height: 1.34; text-align: left; background: #fff3b8; border-radius: 6px 6px 16px 16px; box-shadow: 0 9px 22px #1a0c0480; transform-origin: top; animation: slip 0.36s cubic-bezier(0.3, 1.4, 0.5, 1) both; }
+  .bubble { pointer-events: auto; position: relative; display: flex; align-items: center; gap: 11px; min-height: 0; max-width: min(100%, 660px); padding: 10px 18px 10px 11px; font-weight: 400; font-size: 18px; line-height: 1.34; text-align: left; background: #fff3b8; border-radius: 5px; box-shadow: 0 1px 0 #0003, var(--lift); transform-origin: top; animation: slip 0.36s cubic-bezier(0.3, 1.4, 0.5, 1) both; }
   .bubble:active:not(:disabled) { box-shadow: 0 5px 12px #1a0c0480; }
   /* la punta verso la scheda da cui parla il gioco */
   .bubble::before { content: ''; position: absolute; left: 50%; top: -9px; margin-left: -12px; border: solid transparent; border-width: 0 12px 10px; border-bottom-color: #fff3b8; }
   /* tra i cartellini con i numeri */
   .count .bubble { max-width: max(300px, 54%); }
-  .low .bubble { border-radius: 16px; animation-name: pop; }
+  .low .bubble { animation-name: pop; }
   .low .bubble::before, .calm::before { display: none; }
-  @keyframes slip { from { transform: translateY(-34px) scaleY(0.6); opacity: 0; } }
+  @keyframes slip { from { transform: translateY(-8px) scale(0.92); opacity: 0; } }
   @keyframes pop { from { transform: scale(0.3); opacity: 0; } }
   .bubble b { font-weight: 800; }
   .bubble u { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: var(--ink); color: #fff; text-decoration: none; }
@@ -361,21 +397,41 @@
     .actions:has(:nth-child(5)) button { font-size: 11.5px; padding-inline: 3px; }
     .actions:has(:nth-child(5)) .main { font-size: 15px; }
   }
-  /* telefoni bassi, o con le barre del browser aperte: prima di tutto il banco */
+  /* telefono in verticale: in alto un foglio solo, con l'obiettivo e il taccuino delle prove; tutto il resto è del banco */
+  @media (max-width: 599px) and (min-height: 521px) {
+    .play { grid-template: 'nav' auto 'order' auto 'hole' minmax(150px, 1fr) 'box' auto 'act' auto / minmax(0, 1fr); padding-bottom: calc(5px + var(--safe-b)); }
+    nav { grid-area: nav; align-self: auto; align-items: center; justify-content: flex-start; padding: calc(3px + var(--safe-t)) 5px 0; background: #fffdf6; }
+    nav h2 { order: 1; flex: 1; gap: 8px; margin: 0; font-size: 16px; }
+    nav h2 small { min-width: 26px; height: 26px; font-size: 14.5px; }
+    nav h2 span { display: grid; gap: 1px; }
+    nav h2 i { display: flex; align-items: center; gap: 1px; height: 16px; font-style: normal; }
+    nav em { margin-left: 8px; padding: 0 9px; font-size: 12.5px; line-height: 16px; }
+    .flip { order: 2; }
+    nav > :global(.menu) { order: 3; }
+    .order { display: block; margin: -5px -8px 0; padding: 4px 12px 10px 15px; border-radius: 0 0 16px 16px; }
+    .text { display: flow-root; }
+    .task { font-size: 16px; line-height: 1.32; }
+    .stamp { display: table; margin: 7px 0 0 6px; font-size: 18px; }
+    /* il nome della macchina e il timbro stanno sulla stessa riga, sotto il taccuino */
+    label { clear: both; font-size: 15px; padding-top: 6px; margin: 0 100px 0 0; }
+    .text:has(label) + .stamp { position: absolute; right: 12px; bottom: 10px; margin: 0; }
+    /* il taccuino: piccolo, sempre in vista; un tocco lo apre in grande */
+    .peek { float: right; position: relative; margin: 1px 0 3px 12px; padding: 3px 3px 3px 14px; background: radial-gradient(circle, var(--wood) 2.6px, #0000 3.1px) 2px 3px / 9px 15px repeat-y, var(--paper2); border-radius: 5px 11px 11px 5px; box-shadow: 0 3px 0 var(--edge), 0 5px 10px #1a0c0433; }
+    .peek.shut { display: grid; place-items: center; width: 118px; min-height: calc(var(--rows) * 24px + 22px); padding-right: 8px; }
+    .shut button { padding: 6px 8px; min-height: 44px; font-size: 14px; background: var(--wood); box-shadow: 0 3px 0 var(--edge); }
+    .cover { position: absolute; inset: 0; min-height: 0; padding: 0; background: none; box-shadow: none; border-radius: 11px; }
+    .cover:active:not(:disabled) { transform: none; box-shadow: none; }
+    aside { position: absolute; z-index: 6; left: 0; right: 0; top: calc(52px + var(--safe-t)); max-height: calc(var(--floor) - 58px - var(--safe-t)); margin: 0; animation: drop 0.2s ease-out; }
+    @keyframes drop { from { transform: translateY(-14px); opacity: 0; } }
+    .box { margin-top: 8px; }
+  }
+  @media (min-width: 360px) and (max-width: 599px) and (min-height: 521px) { .actions .main { white-space: nowrap; } }
   @media (max-width: 599px) and (min-height: 521px) and (max-height: 699px) {
-    .play { gap: 4px; padding-bottom: calc(6px + var(--safe-b)); }
-    .order { margin-top: 4px; padding: 5px 11px 7px; }
+    .task { font-size: 15px; }
     .box { margin-top: 2px; padding: 6px 6px 9px; border-radius: 12px; }
     h3 { display: none; }
     .tray img { width: 58px; }
     .actions button, .actions .main { min-height: 46px; }
-    .task { font-size: 15px; line-height: 1.32; }
-    /* numero del livello e conto dei pezzi stanno dentro le righe del testo */
-    h2 { display: contents; }
-    h2 b { display: none; }
-    small { float: left; min-width: 20px; height: 20px; margin: 0 7px 0 0; }
-    em { float: right; padding: 0 9px; line-height: 20px; margin: 0 0 0 8px; }
-    .streak, label { clear: both; margin-top: 4px; }
   }
   @media (max-width: 599px) and (min-height: 521px) and (max-height: 639px) {
     .mean { display: none; }

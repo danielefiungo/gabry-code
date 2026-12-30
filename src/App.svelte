@@ -111,7 +111,7 @@
   /** Dal banco alla pagina «Pezzi»: adesso quel pezzo è di chi gioca. */
   function fly(el: HTMLElement) {
     const frame = requestAnimationFrame(() => {
-      const tab = document.querySelector('[data-tab="pezzi"]'), to = tab?.getBoundingClientRect();
+      const tab = document.querySelector('[data-tab="pezzi"]') ?? document.querySelector('nav .flip'), to = tab?.getBoundingClientRect();
       if (!to || stage?.calm) return void (earned = null);
       const place = (x: number, y: number, s: number) => `translate(${x}px, ${y}px) translate(-50%, -50%) scale(${s})`;
       const { x, y } = earned!, tx = to.x + to.width / 2, ty = to.y + to.height / 2;
