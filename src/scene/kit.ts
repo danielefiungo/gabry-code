@@ -4,9 +4,9 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import type { Bit, Gate } from '../game/circuit';
 
 export const C = {
-  ink: '#2a1a12', wood: '#e9bd7c', woodDark: '#b37a3f', table: '#8d5a30', board: '#17616a', deep: '#0c3a3f',
+  ink: '#2a1a12', wood: '#e9bd7c', woodDark: '#b37a3f', board: '#17616a', deep: '#0c3a3f',
   coral: '#f0643f', sky: '#5cbbee', pink: '#f59ab8', white: '#fbf5ea', on: '#ffd52e', off: '#0a2b2f', unknown: '#5b9da2',
-  leverA: '#b394ea', leverB: '#86d6a0', brass: '#d9a441', steel: '#c3cfcf',
+  leverA: '#b394ea', leverB: '#86d6a0', brass: '#d9a441', dusk: '#3d2449', steel: '#c3cfcf',
 };
 export const GATE_COLOR: Record<Gate, string> = { AND: C.coral, OR: C.sky, NOT: C.pink, NAND: C.coral };
 
@@ -166,6 +166,15 @@ export class Tweens {
       }
     }
   }
+  /** Porta subito alla fine le animazioni con questa chiave. */
+  finish(key: unknown) {
+    const now = this.list.filter((t) => t.key === key);
+    this.list = this.list.filter((t) => t.key !== key);
+    for (const t of now) {
+      t.f(1);
+      t.end?.();
+    }
+  }
   clear() {
     this.list = [];
   }
@@ -186,37 +195,21 @@ function canvasTexture(w: number, h: number, draw: (g: CanvasRenderingContext2D)
   t.anisotropy = 8;
   return t;
 }
-/** Assi di legno con venature. */
-export function woodTexture(base: string, vein: string, planks: number) {
+/** Legno chiaro con venature. */
+export function woodTexture(base: string, vein: string) {
   let seed = 7;
   const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
   return canvasTexture(1024, 1024, (g) => {
     g.fillStyle = base;
     g.fillRect(0, 0, 1024, 1024);
-    const h = 1024 / planks;
-    for (let p = 0; p < planks; p++) {
-      g.save();
+    g.strokeStyle = vein;
+    for (let i = 0; i < 26; i++) {
+      const y = rnd() * 1024, a = 2 + rnd() * 7;
+      g.globalAlpha = 0.08 + rnd() * 0.2;
+      g.lineWidth = 0.8 + rnd() * 2.4;
       g.beginPath();
-      g.rect(0, p * h, 1024, h);
-      g.clip();
-      g.fillStyle = vein;
-      g.globalAlpha = rnd() * 0.16;
-      g.fillRect(0, p * h, 1024, h);
-      g.strokeStyle = vein;
-      for (let i = 0; i < 26; i++) {
-        const y = p * h + rnd() * h, a = 2 + rnd() * 7;
-        g.globalAlpha = 0.08 + rnd() * 0.2;
-        g.lineWidth = 0.8 + rnd() * 2.4;
-        g.beginPath();
-        for (let x = 0; x <= 1024; x += 32) g.lineTo(x, y + Math.sin((x / 1024) * Math.PI * 2 * (1 + (i % 2)) + i) * a);
-        g.stroke();
-      }
-      g.restore();
-      if (planks > 1) {
-        g.globalAlpha = 0.45;
-        g.fillStyle = '#2a1205';
-        g.fillRect(0, p * h, 1024, 3);
-      }
+      for (let x = 0; x <= 1024; x += 32) g.lineTo(x, y + Math.sin((x / 1024) * Math.PI * 2 * (1 + (i % 2)) + i) * a);
+      g.stroke();
     }
   });
 }
@@ -234,27 +227,12 @@ export const pegTexture = () =>
     g.arc(64, 65, 14, 0.3, Math.PI - 0.3);
     g.stroke();
   });
-let water: THREE.CanvasTexture | undefined;
-export const waterTexture = () =>
-  (water ??= canvasTexture(128, 256, (g) => {
-    g.fillStyle = '#2f9fd6';
-    g.fillRect(0, 0, 128, 256);
-    g.strokeStyle = '#8fdcf7';
-    g.lineWidth = 7;
-    g.lineCap = 'round';
-    for (let i = 0; i < 4; i++) {
-      g.beginPath();
-      for (let x = -10; x <= 138; x += 6) g.lineTo(x, 32 + i * 64 + Math.sin((x / 128) * Math.PI * 4 + i * 1.6) * 7);
-      g.globalAlpha = i % 2 ? 0.55 : 0.9;
-      g.stroke();
-    }
-  }));
-export const glowTexture = () =>
+export const glowTexture = (rgb = '') =>
   canvasTexture(256, 256, (g) => {
     const r = g.createRadialGradient(128, 128, 0, 128, 128, 128);
-    r.addColorStop(0, 'rgba(255,226,130,.95)');
-    r.addColorStop(0.35, 'rgba(255,205,80,.42)');
-    r.addColorStop(1, 'rgba(255,190,40,0)');
+    r.addColorStop(0, `rgba(${rgb || '255,226,130'},.95)`);
+    r.addColorStop(0.35, `rgba(${rgb || '255,205,80'},.42)`);
+    r.addColorStop(1, `rgba(${rgb || '255,190,40'},0)`);
     g.fillStyle = r;
     g.fillRect(0, 0, 256, 256);
   });
@@ -262,6 +240,7 @@ export const glowTexture = () =>
 export function dispose(o: THREE.Object3D) {
   o.traverse((m) => {
     if (m instanceof THREE.Mesh && !(m instanceof THREE.InstancedMesh)) m.geometry.dispose();
+    if (m instanceof THREE.InstancedMesh) m.dispose();
     if (m instanceof Label) m.material.dispose();
   });
   o.removeFromParent();

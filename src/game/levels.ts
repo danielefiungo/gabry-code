@@ -1,18 +1,26 @@
 import type { Bit, Gate } from './circuit';
 
-export type ObjectKind = 'bulb' | 'fridge' | 'safe' | 'bell' | 'park' | 'stairs';
+export type ObjectKind = 'bulb' | 'fridge' | 'safe' | 'bell' | 'park' | 'stairs' | 'door' | 'belts' | 'sprinkler' | 'train';
 
-export interface Question {
+/** Le domande guidate: si risponde sempre con le mani sul banco. */
+export type Question = {
   text: string;
   /** leve da preparare quando arriva la domanda */
   levers?: Bit[];
-  choices: string[];
-  answer?: number;
-  /** la domanda si risolve toccando la pallina di questo filo */
-  touch?: string;
   right: string;
   wrong?: string;
-}
+} & (
+  /** una cosa impossibile: dopo qualche mossa di leva si scopre che non si può */
+  | { do: 'both' }
+  /** un pezzo da mettere accanto alla macchina: due lampade gemelle, stesse leve */
+  | { do: 'twin'; answer: Gate }
+  /** la pallina di un filo da toccare, o il filo che ferma la corrente */
+  | { do: 'probe' | 'touch'; wire: string }
+  /** un filo di mezzo da staccare, uno qualsiasi */
+  | { do: 'cut' }
+  /** la corrente è staccata: si tocca la prova in cui la lampada si accende */
+  | { do: 'cards'; cards: { levers: Bit[]; wire: Bit }[] }
+);
 
 export interface Round {
   title?: string;
@@ -30,6 +38,8 @@ export interface Round {
   done?: string;
   trick?: string;
   editable?: boolean;
+  /** un oggetto e un posto vuoto: niente cifre sui morsetti né passo passo */
+  plain?: boolean;
   /** etichette fisse sugli ingressi e colonne relative */
   badges?: Record<string, string>;
   badgeColumns?: { name: string; source: string }[];
@@ -53,6 +63,8 @@ export interface ExploreLevel extends Base {
   intro: string;
   full: string;
   named?: string;
+  /** il pezzo appena scoperto, messo subito al lavoro */
+  use?: Round;
 }
 export interface MysteryLevel extends Base {
   kind: 'mystery';
@@ -66,11 +78,23 @@ export interface BuildLevel extends Base {
 }
 export interface FreeLevel extends Base {
   kind: 'free';
+  /** prima tappa: solo la lampada che vale 2 */
+  first: { intro: string; hint: string; done: string };
+  /** seconda tappa: arriva la lampada che vale 1 */
   intro: string;
+  hint: string;
+  /** quando il conto è già riuscito */
+  again: string;
 }
 export type Level = ExploreLevel | MysteryLevel | BuildLevel | FreeLevel;
 
-const EXPLORE_STARS = ['Riempi tutto il quaderno', 'Indovina tre volte di fila', 'Tre di fila senza aprire il quaderno'];
+const EXPLORE_STARS = ['Riempi tutto il quaderno', 'Trova quando si accende', 'Senza errori e a quaderno chiuso'];
+
+/** Una macchina con un solo posto vuoto in mezzo. */
+const oneSlot = (levers: 1 | 2): Pick<Round, 'levers' | 'plain' | 'parts' | 'wires'> => ({
+  levers, plain: true, parts: [[null, 0.5, 0.5]],
+  wires: levers === 1 ? [['A', 'p1:0'], ['p1', 'L']] : [['A', 'p1:0'], ['B', 'p1:1'], ['p1', 'L']],
+});
 
 const STAIRS: Pick<Round, 'levers' | 'leverNames' | 'object' | 'lampName'> = {
   levers: 2,
@@ -86,28 +110,52 @@ export const LEVELS: Level[] = [
     full: 'Se la corrente arriva scriviamo 1. Se non arriva scriviamo 0. Il quaderno è pieno!',
   },
   {
-    id: 'and', kind: 'explore', gate: 'AND', title: 'Due ponti in fila', stars: EXPLORE_STARS,
+    id: 'and', kind: 'explore', gate: 'AND', title: 'Due ponti in fila', stars: [...EXPLORE_STARS, 'La cassaforte'],
     intro: 'Adesso i ponti sono due. Prova tutti i modi di mettere le leve e riempi il quaderno.',
     full: 'Quaderno pieno! La lampada si accende in un caso solo. Lo vedi?',
     named: 'Questa scatola si chiama AND. In inglese vuol dire «e»: servono A e B.',
+    use: {
+      ...oneSlot(2), title: 'La cassaforte', star: 3, want: 'AND',
+      intro: 'La cassaforte si apre solo con tutte e due le chiavi. Metti il pezzo che serve, poi collauda.',
+      leverNames: [['chiave', 'viola'], ['chiave', 'verde']], object: 'safe', lampName: 'cassaforte',
+      hint: 'Con una chiave sola deve restare chiusa. Quale scatola si accende in un caso solo?',
+    },
   },
   {
-    id: 'or', kind: 'explore', gate: 'OR', title: 'Due strade', stars: EXPLORE_STARS,
+    id: 'or', kind: 'explore', gate: 'OR', title: 'Due strade', stars: [...EXPLORE_STARS, 'Il campanello'],
     intro: 'Qui la corrente può passare da due strade. Quando si accende la lampada?',
     full: 'Quaderno pieno! La lampada resta spenta in un caso solo. Lo vedi?',
     named: 'Questa scatola si chiama OR. In inglese vuol dire «oppure»: basta A oppure B. Vanno bene anche tutti e due.',
+    use: {
+      ...oneSlot(2), title: 'Il campanello', star: 3, want: 'OR',
+      intro: 'Una casa, due pulsanti. Il campanello suona se qualcuno ne preme almeno uno.',
+      leverNames: [['pulsante', 'cancello'], ['pulsante', 'porta']], object: 'bell', lampName: 'campanello',
+      hint: 'Deve stare zitto in un caso solo: quando nessuno preme.',
+    },
   },
   {
-    id: 'not', kind: 'explore', gate: 'NOT', title: 'Il ponte dispettoso', stars: EXPLORE_STARS,
+    id: 'not', kind: 'explore', gate: 'NOT', title: 'Il ponte dispettoso', stars: [...EXPLORE_STARS, 'La luce del frigo'],
     intro: 'Questo ponte ha una pallina bianca e fa il dispettoso. Prova la leva.',
     full: 'Fa sempre il contrario della leva!',
     named: 'Questa scatola si chiama NOT. In inglese vuol dire «non». La pallina bianca vuol dire «al contrario».',
+    use: {
+      ...oneSlot(1), title: 'La luce del frigo', star: 3, want: 'NOT',
+      intro: 'La luce del frigo deve spegnersi quando la porta è chiusa. Che pezzo serve?',
+      leverNames: [['porta', 'chiusa']], object: 'fridge', lampName: 'luce',
+      hint: 'Quando la porta è aperta, la leva è giù: 0. E la luce deve essere 1.',
+    },
   },
   {
-    id: 'nand', kind: 'explore', gate: 'NAND', compare: 'AND', title: 'Due ponti dispettosi', stars: EXPLORE_STARS,
+    id: 'nand', kind: 'explore', gate: 'NAND', compare: 'AND', title: 'Due ponti dispettosi', stars: [...EXPLORE_STARS, 'Il parcheggio'],
     intro: 'Due strade e due ponti dispettosi. Come si fa a spegnere la lampada?',
     full: 'Guarda la colonna di AND nel quaderno: qui ogni riga è al contrario!',
     named: 'Questa scatola si chiama NAND: NOT più AND. Ha la forma di AND, con la pallina del contrario.',
+    use: {
+      ...oneSlot(2), title: 'Il parcheggio', star: 3, want: 'NAND',
+      intro: 'Il cartello LIBERO si spegne solo quando tutti e due i posti sono pieni.',
+      leverNames: [['auto nel', 'posto 1'], ['auto nel', 'posto 2']], object: 'park', lampName: 'parcheggio',
+      hint: 'Con zero auto il cartello è già acceso. Quale scatola con due ingressi parte accesa?',
+    },
   },
   {
     id: 'mistero', kind: 'mystery', title: 'La scatola misteriosa',
@@ -115,32 +163,32 @@ export const LEVELS: Level[] = [
     intro: 'Che pezzo c’è qui dentro? Muovi le leve, poi tocca il pezzo giusto.',
   },
   {
-    id: 'manca', kind: 'build', title: 'Manca un pezzo', starRound: [0, 1, 2, 3],
-    stars: ['La luce del frigo', 'La cassaforte', 'Il campanello', 'Il parcheggio'],
+    id: 'oggetti', kind: 'build', title: 'Manca un pezzo', starRound: [0, 1, 2, 3],
+    stars: ['La porta automatica', 'Le cinture', 'L’irrigatore', 'Il trenino'],
     rounds: [
       {
-        intro: 'La luce del frigo deve spegnersi quando la porta è chiusa. Che pezzo manca?',
-        levers: 1, leverNames: [['porta', 'chiusa']], object: 'fridge', lampName: 'luce', star: 0,
-        parts: [[null, 0.5, 0.5]], wires: [['A', 'p1:0'], ['p1', 'L']], want: 'NOT',
-        hint: 'Quando la porta è aperta, la leva è giù: 0. E la luce deve essere 1.',
+        ...oneSlot(2), star: 0, want: 'OR',
+        intro: 'La porta si apre se arriva qualcuno, da fuori o da dentro. Che pezzo manca?',
+        leverNames: [['qualcuno', 'fuori'], ['qualcuno', 'dentro']], object: 'door', lampName: 'porta',
+        hint: 'Deve restare chiusa in un caso solo: quando non c’è nessuno.',
       },
       {
-        intro: 'La cassaforte si apre solo con tutte e due le chiavi. Che pezzo manca?',
-        levers: 2, leverNames: [['chiave', 'viola'], ['chiave', 'verde']], object: 'safe', lampName: 'cassaforte', star: 1,
-        parts: [[null, 0.5, 0.5]], wires: [['A', 'p1:0'], ['B', 'p1:1'], ['p1', 'L']], want: 'AND',
-        hint: 'Con una chiave sola deve restare chiusa. Quale scatola si accende in un caso solo?',
+        ...oneSlot(2), star: 1, want: 'NAND',
+        intro: 'La spia delle cinture si spegne solo quando sono allacciate tutte e due.',
+        leverNames: [['cintura 1', 'allacciata'], ['cintura 2', 'allacciata']], object: 'belts', lampName: 'spia',
+        hint: 'Se nessuno ha la cintura, la spia è già accesa. Quale scatola con due ingressi parte accesa?',
       },
       {
-        intro: 'Una casa, due pulsanti. Il campanello suona se qualcuno ne preme almeno uno.',
-        levers: 2, leverNames: [['pulsante', 'cancello'], ['pulsante', 'porta']], object: 'bell', lampName: 'campanello', star: 2,
-        parts: [[null, 0.5, 0.5]], wires: [['A', 'p1:0'], ['B', 'p1:1'], ['p1', 'L']], want: 'OR',
-        hint: 'Deve stare zitto in un caso solo: quando nessuno preme.',
+        ...oneSlot(1), star: 2, want: 'NOT',
+        intro: 'L’irrigatore bagna i fiori quando non piove. Se piove si ferma.',
+        leverNames: [['piove']], object: 'sprinkler', lampName: 'irrigatore',
+        hint: 'Leva giù vuol dire che non piove: 0. E l’acqua deve uscire: 1.',
       },
       {
-        intro: 'Il cartello LIBERO si spegne solo quando tutti e due i posti sono pieni.',
-        levers: 2, leverNames: [['auto nel', 'posto 1'], ['auto nel', 'posto 2']], object: 'park', lampName: 'parcheggio', star: 3,
-        parts: [[null, 0.5, 0.5]], wires: [['A', 'p1:0'], ['B', 'p1:1'], ['p1', 'L']], want: 'NAND',
-        hint: 'Con zero auto il cartello è già acceso. Quale scatola con due ingressi parte accesa?',
+        ...oneSlot(2), star: 3, want: 'AND',
+        intro: 'Il trenino parte solo quando tutte e due le sbarre di sicurezza sono giù.',
+        leverNames: [['sbarra 1', 'chiusa'], ['sbarra 2', 'chiusa']], object: 'train', lampName: 'trenino',
+        hint: 'Con una sbarra sola non deve partire. Quale scatola si accende in un caso solo?',
       },
     ],
   },
@@ -157,14 +205,12 @@ export const LEVELS: Level[] = [
         trick: 'Trucco scoperto! Se unisci i due ingressi, un NAND si traveste da NOT.',
         quiz: [
           {
-            text: 'Guarda i fili C e D. Possono essere diversi tra loro?', choices: ['Sì', 'No, sono sempre uguali'], answer: 1,
-            right: 'Giusto: partono dalla stessa leva, quindi vanno sempre insieme.',
-            wrong: 'Muovi la leva e guardali bene. Quando si accende uno, che cosa fa l’altro?',
+            do: 'both', text: 'Prova ad accendere il filo C e a tenere spento il filo D.',
+            right: 'Non si può! Partono tutti e due dalla stessa leva.',
           },
           {
-            text: 'Quale pezzo ha la stessa tabella di questa macchina?', choices: ['AND', 'OR', 'NOT'], answer: 2,
-            right: 'Sì! Leva giù, lampada accesa. Leva su, lampada spenta.',
-            wrong: 'Confronta le tabelle: apri la pagina «Pezzi» del quaderno.',
+            do: 'twin', answer: 'NOT', text: 'Quale pezzo fa la stessa cosa? Mettilo qui sotto e confronta le lampade.',
+            right: 'Sempre uguali! Questa macchina fa come un NOT.',
           },
         ],
       },
@@ -181,18 +227,18 @@ export const LEVELS: Level[] = [
         trick: 'Trucco scoperto! Se rovesci due volte torni come prima: NAND più NOT fa AND.',
         quiz: [
           {
-            text: 'Sul filo di mezzo c’è una pallina con la lettera C. Toccala!', touch: 'p1', choices: [],
-            right: 'Adesso nel quaderno c’è anche la colonna del filo C.',
+            do: 'probe', wire: 'p1', text: 'Sul filo di mezzo c’è una pallina con la lettera C. Toccala!',
+            right: 'Adesso nel quaderno c’è anche il filo C.',
           },
           {
-            text: 'Confronta il filo C con la lampada, riga per riga. Come sono?', choices: ['Uguali', 'Sempre opposti'], answer: 1,
-            right: 'Sì! Il secondo NAND è travestito da NOT: rovescia quello che riceve.',
-            wrong: 'Scegli una riga. Se il filo C fa 0, la lampada che cosa fa?',
+            do: 'cards', cards: [{ levers: [0, 1], wire: 1 }, { levers: [1, 1], wire: 0 }],
+            text: 'Guarda solo il filo C. Quando si accende la lampada: con C acceso o con C spento?',
+            right: 'Sì! La lampada fa sempre il contrario del filo C.',
+            wrong: 'Filo C acceso, lampada spenta. Prova l’altra.',
           },
           {
-            text: 'Allora tutta la macchina insieme si comporta come quale pezzo?', choices: ['AND', 'OR', 'NOT'], answer: 0,
-            right: 'Sì! Il contrario del contrario di AND è di nuovo AND.',
-            wrong: 'Confronta la colonna della lampada con le tabelle nella pagina «Pezzi».',
+            do: 'twin', answer: 'AND', text: 'Tutta la macchina fa come un pezzo solo. Quale? Mettilo qui sotto e confronta.',
+            right: 'Sempre uguali! Tutta la macchina fa come un AND.',
           },
         ],
       },
@@ -229,20 +275,18 @@ export const LEVELS: Level[] = [
         trick: 'Trucco scoperto! OR dice «almeno uno», NAND dice «non tutti e due». AND li mette insieme: una leva sola.',
         quiz: [
           {
-            text: 'Con tutte e due le leve su la luce è spenta. Quale filo la ferma?', levers: [1, 1], choices: ['Filo C', 'Filo D'], answer: 1,
-            right: 'Sì! Il NAND si spegne proprio quando sono su tutte e due.',
-            wrong: 'Il filo C è acceso, quindi non è lui. Quale filo che entra nell’AND è spento?',
+            do: 'touch', wire: 'p2', levers: [1, 1], text: 'Con tutte e due le leve su la luce è spenta. Tocca il filo che la ferma.',
+            right: 'Sì! Il NAND si spegne quando sono su tutte e due.',
+            wrong: 'Il filo C è acceso: da lì la corrente passa. Cerca quello spento.',
           },
           {
-            text: 'Con tutte e due le leve giù la luce è spenta. Adesso quale filo la ferma?', levers: [0, 0], choices: ['Filo C', 'Filo D'], answer: 0,
-            right: 'Sì! L’OR si spegne quando non c’è nessuna leva su.',
-            wrong: 'Il filo D è acceso, quindi non è lui. Guarda l’altro.',
+            do: 'touch', wire: 'p1', levers: [0, 0], text: 'Adesso le leve sono tutte e due giù. Quale filo ferma la luce? Toccalo.',
+            right: 'Sì! L’OR si spegne quando nessuna leva è su.',
+            wrong: 'Il filo D è acceso: da lì la corrente passa. Cerca quello spento.',
           },
           {
-            text: 'Con una leva sola su la luce si accende. Perché?', levers: [1, 0],
-            choices: ['I fili C e D sono accesi tutti e due', 'Basta un filo acceso'], answer: 0,
-            right: 'Esatto: l’ultimo pezzo è un AND, e AND li vuole tutti e due.',
-            wrong: 'L’ultimo pezzo è un AND. A un AND basta un filo solo?',
+            do: 'cut', levers: [1, 0], text: 'Con una leva sola la luce è accesa. Se stacchi il filo C o il filo D, che cosa farà? Toccane uno.',
+            right: 'Si è spenta! L’ultimo AND li vuole accesi tutti e due.',
           },
         ],
       },
@@ -256,9 +300,24 @@ export const LEVELS: Level[] = [
   },
   {
     id: 'somma', kind: 'free', title: 'Uno più uno',
-    stars: ['Funziona in tutte le prove', 'Usa al massimo 4 pezzi', 'Usa solo pezzi NAND'],
-    intro: 'Costruisci una macchina che conta quante leve sono su. Una lampada vale 1, l’altra vale 2.',
+    stars: ['La lampada che vale 2', 'Uno più uno fa due', 'Usa al massimo 4 pezzi', 'Usa solo pezzi NAND'],
+    first: {
+      intro: 'Costruisci una macchina che conta le leve su. Comincia dalla lampada che vale 2: si accende quando le leve su sono due.',
+      hint: 'Deve accendersi in un caso solo: tutte e due le leve su. Quale pezzo fa così?',
+      done: 'Giusto! Due leve su, e si accende la lampada che vale 2.',
+    },
+    intro: 'Ora la lampada che vale 1: si accende con una leva sola su. Questa macchina la conosci già!',
+    hint: 'È la luce delle scale! Nella pagina «Trucchi» del quaderno vedi come è fatta.',
+    again: 'Uno più uno fa due! Sai rifarla con 4 pezzi, oppure solo con i NAND?',
   },
+];
+
+/** I capitoli della mappa: il primo livello e quello dopo l'ultimo. */
+export const CHAPTERS = [
+  { name: 'Scopri i pezzi', from: 0, to: 5 },
+  { name: 'Fai il detective', from: 5, to: 6 },
+  { name: 'Completa e smonta', from: 6, to: 10 },
+  { name: 'Costruisci', from: 10, to: 11 },
 ];
 
 export interface Trick {

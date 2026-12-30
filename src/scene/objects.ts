@@ -1,5 +1,6 @@
-// Gli oggetti che la macchina fa funzionare: lampada, frigo, cassaforte, campanello, parcheggio, scale.
+// Gli oggetti che la macchina fa funzionare: lampada, frigo, cassaforte, campanello, parcheggio, scale, porta, cinture, irrigatore, trenino.
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Bit } from '../game/circuit';
 import type { ObjectKind } from '../game/levels';
 import { C, Label, ball, box, disc, ease, glowTexture, mat, mesh, type Tweens } from './kit';
@@ -237,34 +238,417 @@ function stairs(tw: Tweens): Thing {
   return { group, set: b.set };
 }
 
-export const THINGS: Record<ObjectKind, (tw: Tweens) => Thing> = { bulb, fridge, safe, bell, park, stairs };
+// ---------- mattoncini comuni ai quattro oggetti con i personaggi ----------
+/** Sferetta leggera: occhi, fiori, orsetti. */
+const dot = (r: number, m: THREE.Material, x = 0, y = 0, z = 0) => mesh(new THREE.SphereGeometry(r, 16, 12), m, x, y, z);
 
-/** La cupola che nasconde la lampada durante le previsioni. */
-export class Cover {
-  group = new THREE.Group();
+/** Fonde i pezzi fermi con lo stesso materiale: meno disegni da fare sui tablet. */
+function weld<T extends THREE.Object3D>(g: T): T {
+  g.updateMatrixWorld(true);
+  const inv = g.matrixWorld.clone().invert(), by = new Map<THREE.Material, THREE.BufferGeometry[]>();
+  g.traverse((o) => {
+    if (!(o instanceof THREE.Mesh)) return;
+    const geo: THREE.BufferGeometry = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry;
+    by.set(o.material, [...(by.get(o.material) ?? []), geo.applyMatrix4(inv.clone().multiply(o.matrixWorld))]);
+  });
+  g.clear();
+  for (const [m, list] of by) g.add(mesh(mergeGeometries(list), m));
+  return g;
+}
+
+/** Va da 0 a 1 e ritorno ripartendo sempre da dove si trova, anche a metà animazione. */
+function slider(tw: Tweens, dur: number, f: (x: number) => void, e = ease.inOut) {
+  const key = {};
+  let x = 0, to = 0;
+  f(0);
+  return (on: unknown, instant: boolean) => {
+    const goal = on ? 1 : 0;
+    if (goal === to && !instant) return;
+    const from = instant ? goal : x;
+    to = goal;
+    tw.run(instant ? 0.001 : dur, (k) => f((x = from + (goal - from) * k)), { key, ease: e });
+  };
+}
+
+/** Omino di legno alto circa 1, con i piedi a y=0. */
+function doll(color: string, hair: string) {
+  const g = new THREE.Group(), ink = mat(C.ink, { rough: 0.3 });
+  const pts = [[0.001, 0], [0.2, 0.005], [0.26, 0.07], [0.27, 0.2], [0.22, 0.42], [0.13, 0.62], [0.001, 0.68]].map(([x, y]) => new THREE.Vector2(x, y));
+  g.add(mesh(new THREE.LatheGeometry(new THREE.SplineCurve(pts).getPoints(16), 20), mat(color, { rough: 0.35 })), dot(0.235, mat('#f6d3a8'), 0, 0.8, 0));
+  const cap = mesh(new THREE.SphereGeometry(0.255, 18, 10, 0, Math.PI * 2, 0, 1.45), mat(hair, { rough: 0.7 }), 0, 0.82, -0.01);
+  cap.rotation.x = -0.5;
+  g.add(cap, dot(0.034, ink, -0.085, 0.79, 0.222), dot(0.034, ink, 0.085, 0.79, 0.222));
+  for (const x of [-0.145, 0.145]) g.add(dot(0.035, mat(C.coral), x, 0.725, 0.178));
+  return weld(g);
+}
+
+const dropGeo = new THREE.SphereGeometry(1, 7, 5); // condivisa: dispose() non tocca le InstancedMesh
+/** Gocce a ciclo continuo. Quando si chiude l'acqua quelle già in volo finiscono di cadere. */
+class Drops {
+  mesh: THREE.InstancedMesh;
+  private t = 0;
   private on = false;
-  constructor(private tw: Tweens) {
-    const g = new THREE.SphereGeometry(1.32, 36, 20, 0, Math.PI * 2, 0, Math.PI / 2);
-    g.rotateX(Math.PI / 2);
-    const dome = mesh(g, mat(C.coral, { rough: 0.35 }), 0, 0, 0.1);
-    dome.scale.z = 1.35;
-    const rim = mesh(new THREE.TorusGeometry(1.32, 0.09, 12, 44), mat(C.brass, { metal: 0.6, rough: 0.3 }), 0, 0, 0.14);
-    const q = new Label(1.3, 1.3, 118).text('?', '#ffffff');
-    q.position.set(0, -0.45, 1.86);
-    q.rotation.x = 0.35;
-    q.renderOrder = 5;
-    q.material.depthTest = false;
-    this.group.add(dome, rim, q);
-    this.group.visible = false;
+  private since = -1e9;
+  private until = -1e9;
+  /** `place` mette la goccia i di età a (da 0 a 1) in p e nella scala s. */
+  constructor(private tw: Tweens, private n: number, private life: number, color: string, private place: (i: number, a: number, p: THREE.Vector3, s: THREE.Vector3) => void) {
+    this.mesh = new THREE.InstancedMesh(dropGeo, new THREE.MeshStandardMaterial({ color, roughness: 0.15, emissive: color, emissiveIntensity: 0.35 }), n);
+    this.mesh.frustumCulled = false;
+    this.mesh.count = 0;
   }
-  show(on: boolean, instant: boolean) {
-    if (on === this.on && !instant) return;
+  set(on: boolean, instant: boolean) {
+    if (instant) {
+      this.since = -1e9;
+      this.until = -1e9;
+    } else if (on !== this.on) this[on ? 'since' : 'until'] = this.t;
     this.on = on;
-    if (on) this.group.visible = true;
-    this.tw.run(instant ? 0.001 : on ? 0.5 : 0.35, (k) => {
-      const x = on ? 1 - k : k;
-      this.group.position.z = x * 5;
-      this.group.scale.setScalar(Math.max(0.001, 1 - x * 0.7));
-    }, { key: this, ease: on ? ease.bounce : ease.inOut, end: () => (this.group.visible = on) });
+    this.tick(0);
+  }
+  tick(dt: number) {
+    const calm = this.tw.calm;
+    if (!calm) this.t += dt;
+    let c = 0;
+    for (let i = 0; i < this.n; i++) {
+      const a = (this.t / this.life + i * 0.618034) % 1, born = this.t - a * this.life;
+      if (!(this.on && (calm || born >= this.since)) && (calm || born > this.until)) continue;
+      this.place(i, a, pos, scl);
+      this.mesh.setMatrixAt(c++, m4.compose(pos, q0, scl));
+    }
+    if (c || this.mesh.count) this.mesh.instanceMatrix.needsUpdate = true;
+    this.mesh.count = c;
   }
 }
+const pos = new THREE.Vector3(), scl = new THREE.Vector3(), q0 = new THREE.Quaternion(), m4 = new THREE.Matrix4();
+
+/** Porta scorrevole di un negozio: un cliente fuori (A) e uno dentro (B). */
+function door(tw: Tweens): Thing {
+  const group = new THREE.Group();
+  const wall = mat('#3f8f9b', { rough: 0.6 }), trim = mat(C.white, { rough: 0.4 }), stone = mat('#a9b3b1', { rough: 0.9 });
+  const room = new THREE.MeshStandardMaterial({ color: '#33474b', roughness: 0.8 });
+  group.add(box(2.4, 2.5, 0.36, wall, 0, 0, 0.18), mesh(new THREE.PlaneGeometry(1.9, 2.15), room, 0, -0.05, 0.38));
+  for (const s of [-1, 1]) group.add(box(0.1, 2.5, 0.7, wall, s * 1.17, 0, 0.4), box(0.5, 2.5, 0.1, wall, s * 0.97, 0, 0.76, 0.04), box(0.07, 2.12, 0.14, trim, s * 0.74, -0.04, 0.77, 0.03));
+  group.add(box(2.44, 0.34, 0.7, wall, 0, 1.12, 0.46), box(1.55, 0.08, 0.14, trim, 0, 0.98, 0.77, 0.03));
+  // scaffale con la merce, gradino e marciapiede
+  group.add(box(1.8, 0.06, 0.16, mat(C.woodDark), 0, 0.3, 0.45, 0.02), dot(0.13, mat(C.coral), -0.45, 0.46, 0.46), box(0.2, 0.3, 0.12, mat(C.sky), -0.12, 0.48, 0.46, 0.03), dot(0.13, mat(C.pink), 0.2, 0.46, 0.46), box(0.22, 0.22, 0.12, mat(C.brass), 0.5, 0.44, 0.46, 0.03));
+  group.add(box(1.5, 0.2, 0.86, stone, 0, -1.19, 0.44, 0.04), box(2.5, 0.16, 1.15, mat('#b9c2c0', { rough: 0.9 }), 0, -1.46, 0.58, 0.05));
+  // tenda a strisce
+  const awning = new THREE.Group();
+  awning.position.set(0, 1.36, 0.8);
+  awning.rotation.x = -0.5;
+  for (let i = 0; i < 7; i++) {
+    const m = i % 2 ? trim : mat(C.coral, { rough: 0.5 }), x = (i - 3) * 0.366;
+    awning.add(box(0.366, 0.44, 0.07, m, x, -0.2, 0, 0.02), disc(0.183, 0.07, m, x, -0.42, 0, 20));
+  }
+  group.add(awning);
+  weld(group);
+  // ante di vetro
+  const glass = new THREE.MeshStandardMaterial({ color: '#c9f0fa', roughness: 0.08, transparent: true, opacity: 0.34, depthWrite: false });
+  const steel = mat('#dfe8e8', { rough: 0.3, metal: 0.4 });
+  const leaves = [-1, 1].map((s) => {
+    const g = new THREE.Group();
+    const pane = mesh(new THREE.PlaneGeometry(0.68, 2), glass);
+    pane.castShadow = false;
+    g.add(box(0.07, 2.04, 0.07, steel, -0.325, 0, 0, 0.02), box(0.07, 2.04, 0.07, steel, 0.325, 0, 0, 0.02), box(0.7, 0.08, 0.07, steel, 0, 0.98, 0, 0.02), box(0.7, 0.12, 0.07, steel, 0, -0.96, 0, 0.02), box(0.05, 0.5, 0.06, mat(C.coral), -s * 0.24, -0.1, 0.05, 0.02));
+    weld(g).add(pane);
+    g.position.set(s * 0.36, -0.06, 0.66);
+    group.add(g);
+    return g;
+  });
+  const light = new Light(2.8, 4, 0.4);
+  group.add(light.group);
+  const cold = new THREE.Color('#33474b'), warm = new THREE.Color('#ffe19a'), black = new THREE.Color('#000'), hot = new THREE.Color('#ffb52e');
+  const open = slider(tw, 0.6, (x) => {
+    leaves.forEach((l, i) => (l.position.x = (i ? 1 : -1) * (0.36 + 0.46 * x)));
+    room.color.lerpColors(cold, warm, x);
+    room.emissive.lerpColors(black, hot, x * 0.7);
+    light.level(x * 0.55);
+  });
+  // da dove parte e dove si ferma ciascun omino
+  const walk = [
+    { d: doll(C.leverA, '#5a3a24'), a: [-1, -1.38, 1.2], b: [-0.42, -1.38, 0.98], turn: 0.45 },
+    { d: doll(C.leverB, '#c9772c'), a: [0.75, -1.08, 0.47], b: [0.3, -1.08, 0.49], turn: -0.2 },
+  ].map(({ d, a, b, turn }) => {
+    group.add(d);
+    return slider(tw, 0.6, (x) => {
+      d.visible = x > 0.01;
+      d.position.set(a[0] + (b[0] - a[0]) * x, a[1] + Math.abs(Math.sin(x * Math.PI * 3)) * 0.09, a[2] + (b[2] - a[2]) * x);
+      d.rotation.set(0, turn, Math.sin(x * Math.PI * 3) * 0.1);
+      d.scale.setScalar(Math.max(0.001, Math.min(1, x * 1.5)) * 0.95);
+      d.scale.z *= 0.62;
+    });
+  });
+  return {
+    group,
+    set(v, levers, instant) {
+      open(v, instant);
+      walk.forEach((w, i) => w(levers[i], instant));
+    },
+  };
+}
+
+/** Spia delle cinture: due seggiolini con un orsetto ciascuno. */
+function belts(tw: Tweens): Thing {
+  const group = new THREE.Group();
+  const sign = new THREE.MeshStandardMaterial({ color: '#22383c', roughness: 0.5 }), lamp = new THREE.MeshStandardMaterial({ color: '#5a3a33', roughness: 0.3 });
+  group.add(box(2.5, 0.78, 0.24, mat(C.ink), 0, 1.33, 0.3), mesh(new THREE.PlaneGeometry(2.3, 0.6), sign, 0, 1.33, 0.43), disc(0.25, 0.12, lamp, -0.85, 1.33, 0.46));
+  const mark = new Label(0.4, 0.4, 110).text('!', C.ink), txt = new Label(1.5, 0.5, 100);
+  mark.position.set(-0.85, 1.33, 0.53);
+  txt.position.set(0.28, 1.33, 0.45);
+  group.add(mark, txt);
+  const strap = mat('#2c3a40', { rough: 0.7 }), fur = mat('#b9793f', { rough: 0.9 }), pale = mat('#f0d2a4', { rough: 0.9 }), ink = mat(C.ink, { rough: 0.3 }), up = new THREE.Vector3(0, 1, 0);
+  const fasten = [C.leverA, C.leverB].map((c, i) => {
+    const s = i ? -1 : 1; // il secondo seggiolino è allo specchio
+    const g = new THREE.Group(), m = mat(c, { rough: 0.5 }), pad = mat(i ? '#4f9f6d' : '#7f5fc0', { rough: 0.8 });
+    g.position.x = -s * 0.62;
+    g.add(box(1.06, 1.95, 0.3, m, 0, -0.38, 0.25, 0.14), box(0.7, 1.5, 0.08, pad, 0, -0.35, 0.42, 0.04), box(0.17, 1.25, 0.42, m, -0.46, -0.65, 0.42, 0.08), box(0.17, 1.25, 0.42, m, 0.46, -0.65, 0.42, 0.08), box(1.06, 0.34, 0.6, m, 0, -1.3, 0.45, 0.12));
+    const body = dot(0.31, fur, 0, -0.75, 0.55);
+    body.scale.set(1, 1.1, 0.7);
+    g.add(body, dot(0.28, fur, 0, -0.1, 0.6), dot(0.12, pale, 0, -0.16, 0.82), dot(0.045, ink, 0, -0.11, 0.93), dot(0.036, ink, -0.11, -0.02, 0.84), dot(0.036, ink, 0.11, -0.02, 0.84));
+    for (const x of [-1, 1]) g.add(dot(0.1, fur, x * 0.21, 0.14, 0.58), dot(0.14, fur, x * 0.2, -1.08, 0.72), dot(0.075, pale, x * 0.2, -1.08, 0.82));
+    weld(g);
+    // cintura a tre punti: la linguetta va dal fianco alla fibbia
+    const shoulder = new THREE.Vector3(-s * 0.45, -0.2, 0.68), hip = new THREE.Vector3(-s * 0.45, -1.14, 0.74), loose = new THREE.Vector3(-s * 0.47, -0.72, 0.8), buckle = new THREE.Vector3(s * 0.34, -0.99, 0.88);
+    const band = [shoulder, hip].map((from) => {
+      const b = mesh(new THREE.BoxGeometry(0.13, 1, 0.035), strap);
+      g.add(b);
+      return { b, from };
+    });
+    const tongue = box(0.2, 0.2, 0.14, mat('#e4ecec', { rough: 0.25, metal: 0.5 }), 0, 0, 0, 0.03);
+    g.add(tongue, dot(0.1, strap, shoulder.x, shoulder.y, shoulder.z), box(0.2, 0.3, 0.16, mat(C.coral, { rough: 0.4 }), buckle.x + s * 0.06, buckle.y - 0.1, 0.78, 0.05));
+    group.add(g);
+    const d = new THREE.Vector3();
+    return slider(tw, 0.5, (x) => {
+      tongue.position.lerpVectors(loose, buckle, x);
+      tongue.position.z += Math.sin(Math.min(1, x) * Math.PI) * 0.3;
+      tongue.rotation.z = -s * 0.7 * x;
+      for (const { b, from } of band) {
+        d.subVectors(tongue.position, from);
+        b.position.copy(from).addScaledVector(d, 0.5);
+        b.scale.y = d.length();
+        b.quaternion.setFromUnitVectors(up, d.normalize());
+      }
+    });
+  });
+  const light = new Light(2.6, 3, 0.9);
+  light.group.position.set(-0.85, 1.33, 0);
+  group.add(light.group);
+  const off = new THREE.Color('#5a3a33'), on = new THREE.Color('#ff4413'), black = new THREE.Color('#000');
+  let k = 0;
+  const glowTo = slider(tw, 0.25, (x) => {
+    k = x;
+    lamp.color.lerpColors(off, on, x);
+    lamp.emissive.lerpColors(black, on, x * 0.55);
+    light.level(x * 0.5);
+  }, ease.out);
+  return {
+    group,
+    set(v, levers, instant) {
+      glowTo(v, instant);
+      txt.text('CINTURE', v ? '#ffb347' : '#4f6d72');
+      fasten.forEach((f, i) => f(levers[i], instant));
+    },
+    tick(_dt, t) {
+      if (k) light.level(k * (tw.calm ? 0.5 : 0.45 + 0.15 * Math.sin(t * 5)));
+    },
+  };
+}
+
+/** Irrigatore in giardino: con la nuvola (A) non serve più. */
+function sprinkler(tw: Tweens): Thing {
+  const group = new THREE.Group();
+  const sky = new THREE.MeshStandardMaterial({ color: '#a9def2', roughness: 0.8 });
+  const grass = mat('#6dbb55', { rough: 0.9 }), dark = mat('#4e9a3e', { rough: 0.9 });
+  // il fondale è spesso abbastanza da nascondere il filo che arriva da sinistra
+  group.add(box(2.5, 2.8, 0.4, sky, 0, 0.05, 0.2, 0.16), box(2.5, 0.5, 0.86, grass, 0, -1.3, 0.43, 0.14));
+  for (let i = 0; i < 11; i++) {
+    const b = mesh(new THREE.ConeGeometry(0.06, 0.24, 6), i % 2 ? dark : grass, -1.1 + i * 0.22, -1, 0.66 + (i % 3) * 0.04);
+    b.rotation.z = (i % 3 - 1) * 0.25;
+    group.add(b);
+  }
+  const sun = new THREE.Group();
+  sun.position.set(-0.72, 0.98, 0.44);
+  sun.add(disc(0.24, 0.1, mat('#ffcf3f', { glow: 0.35 })));
+  for (let i = 0; i < 8; i++) {
+    const r = box(0.06, 0.14, 0.05, mat('#ffcf3f', { glow: 0.35 }), -Math.sin((i * Math.PI) / 4) * 0.36, Math.cos((i * Math.PI) / 4) * 0.36, 0, 0.02);
+    r.rotation.z = (i * Math.PI) / 4;
+    sun.add(r);
+  }
+  group.add(mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.5, 12), mat('#8a979b', { rough: 0.3, metal: 0.7 }), 0, -0.88, 0.74), sun);
+  weld(group);
+  const flowers = [[-0.92, 0.5, C.pink], [0.96, 0.58, C.coral], [0.66, 0.34, C.white]].map(([x, h, c]) => {
+    const f = new THREE.Group(), y = h as number;
+    f.position.set(x as number, -1.08, 0.7);
+    f.add(mesh(new THREE.CylinderGeometry(0.03, 0.03, y, 8), dark, 0, y / 2, 0), dot(0.075, mat(C.brass), 0, y, 0.05));
+    for (let i = 0; i < 5; i++) f.add(dot(0.078, mat(c as string), Math.sin(i * 1.257) * 0.11, y + Math.cos(i * 1.257) * 0.11, 0));
+    group.add(weld(f));
+    return f;
+  });
+  // irrigatore: colonnina e testa girevole con quattro ugelli
+  const steel = mat('#8a979b', { rough: 0.3, metal: 0.7 }), red = mat(C.coral, { rough: 0.35 });
+  const head = new THREE.Group();
+  head.position.set(0, -0.6, 0.74);
+  head.add(mesh(new THREE.CylinderGeometry(0.13, 0.17, 0.2, 18), red), dot(0.1, red, 0, 0.12, 0));
+  for (let i = 0; i < 4; i++) {
+    const n = mesh(new THREE.CylinderGeometry(0.035, 0.05, 0.26, 8), steel, Math.cos((i * Math.PI) / 2) * 0.2, 0.05, -Math.sin((i * Math.PI) / 2) * 0.2);
+    n.rotation.set(0, (i * Math.PI) / 2, -0.95, 'YXZ');
+    head.add(n);
+  }
+  group.add(weld(head));
+  const W = 1.5, LIFE = 0.85;
+  let rot = 0.4, speed = 0;
+  const jets = new Drops(tw, 92, LIFE, '#2489dc', (i, a, p, s) => {
+    const f = rot - W * a * LIFE + ((i % 4) * Math.PI) / 2, r = 0.26 + a * 0.9;
+    p.set(Math.cos(f) * r, -0.45 + 2.9 * a - 3.4 * a * a, 0.76 - Math.sin(f) * r * 0.3);
+    s.setScalar(0.034 + 0.03 * a);
+  });
+  // nuvola e pioggia
+  const cloud = new THREE.Group(), grey = mat('#b9c7d0', { rough: 0.9 });
+  for (const [x, y, r] of [[-0.5, -0.04, 0.26], [-0.18, 0.12, 0.34], [0.22, 0.08, 0.3], [0.54, -0.05, 0.23], [0, -0.1, 0.28]]) cloud.add(dot(r, grey, x, y, 0));
+  weld(cloud);
+  const rain = new Drops(tw, 34, 0.7, '#2a5fc8', (i, a, p, s) => {
+    p.set(((i * 9) % 34) / 20 - 1.1 + Math.sin(i * 5) * 0.05, 0.6 - a * 1.63, 0.64 + ((i * 0.57) % 1) * 0.25);
+    s.set(0.038, 0.1, 0.038);
+  });
+  group.add(jets.mesh, rain.mesh, cloud);
+  const clear = new THREE.Color('#a9def2'), storm = new THREE.Color('#7f97a6');
+  const cover = slider(tw, 0.6, (x) => {
+    cloud.visible = x > 0.01;
+    cloud.position.set(1.15 - 1.5 * x, 0.88, 0.7);
+    cloud.scale.setScalar(Math.max(0.001, x * 1.1));
+    cloud.scale.z *= 0.7;
+    sky.color.lerpColors(clear, storm, x);
+    rain.set(x > 0.7, false); // piove solo quando la nuvola è arrivata
+  });
+  let on = false;
+  return {
+    group,
+    set(v, levers, instant) {
+      on = !!v;
+      if (instant) speed = on ? 1 : 0;
+      cover(levers[0], instant);
+      if (instant) rain.set(!!levers[0], true);
+      jets.set(on, instant);
+    },
+    tick(dt, t) {
+      if (!tw.calm) {
+        speed += ((on ? 1 : 0) - speed) * Math.min(1, dt * 5);
+        rot = (rot + W * speed * dt) % (Math.PI * 2);
+        flowers.forEach((f, i) => (f.rotation.z = Math.sin(t * 1.8 + i * 2) * 0.06));
+      }
+      head.rotation.y = rot;
+      jets.tick(dt);
+      rain.tick(dt);
+    },
+  };
+}
+
+/** Ottovolante: il trenino parte solo con le due sbarre (A e B) abbassate. */
+function train(tw: Tweens): Thing {
+  const group = new THREE.Group();
+  /** Giro della morte schiacciato, percorso in senso orario partendo dal basso. */
+  const ring = (a: number, b: number) => Array.from({ length: 40 }, (_, i) => {
+    const t = -Math.PI / 2 - (i / 40) * Math.PI * 2, p = (v: number) => Math.sign(v) * Math.abs(v) ** 0.92;
+    return new THREE.Vector3(p(Math.cos(t)) * a, p(Math.sin(t)) * b, 0);
+  });
+  const path = new THREE.CatmullRomCurve3(ring(1.04, 1.1), true);
+  const steel = mat('#eef2f4', { rough: 0.3, metal: 0.3 }), wood = mat(C.wood), post = mat('#5468a8', { rough: 0.8 });
+  group.add(box(2.5, 2.9, 0.4, mat('#2b3f73', { rough: 0.7 }), 0, 0.07, 0.2, 0.14));
+  // sullo sfondo, le gobbe dipinte dell'ottovolante
+  const hill = (x: number) => -0.25 + 0.5 * Math.cos(x * 3.4 + 1.1) + 0.12 * x;
+  const hills = new THREE.CatmullRomCurve3(Array.from({ length: 13 }, (_, i) => new THREE.Vector3(-1.08 + i * 0.18, hill(-1.08 + i * 0.18), 0.4)));
+  group.add(mesh(new THREE.TubeGeometry(hills, 40, 0.04, 6), post));
+  for (let i = 0; i < 9; i++) {
+    const x = -1.04 + i * 0.26, h = hill(x) + 1.3;
+    group.add(mesh(new THREE.BoxGeometry(0.035, h, 0.02), post, x, -1.3 + h / 2, 0.4));
+  }
+  for (const [x, y] of [[-0.75, 1.2], [-0.2, 0.9], [0.35, 1.25], [0.62, 0.72], [-0.5, 0.62]]) group.add(disc(0.03, 0.02, steel, x, y, 0.4, 8));
+  // binari: il cerchio della morte appoggiato su un tratto diritto
+  for (const z of [0.5, 0.94]) {
+    const r = mesh(new THREE.CylinderGeometry(0.036, 0.036, 2.44, 8), steel, 0, -1.1, z);
+    r.rotation.z = Math.PI / 2;
+    group.add(r, mesh(new THREE.TubeGeometry(path, 72, 0.036, 7, true), steel, 0, 0, z));
+  }
+  const tie = (p: THREE.Vector3, a: number) => {
+    const t = mesh(new THREE.BoxGeometry(0.08, 0.045, 0.52), wood, p.x, p.y, 0.71);
+    t.rotation.z = a;
+    group.add(t);
+  };
+  for (let i = 0; i < 20; i++) {
+    const t = path.getTangentAt((i + 0.5) / 20);
+    tie(path.getPointAt((i + 0.5) / 20), Math.atan2(t.y, t.x));
+  }
+  for (const x of [-1.12, -0.8, 0.8, 1.12]) tie(pos.set(x, -1.1, 0), 0);
+  group.add(box(2.5, 0.2, 0.8, mat('#c98d4f', { rough: 0.7 }), 0, -1.42, 0.6, 0.05));
+  weld(group);
+  // lampadine da luna park tutto intorno
+  const bm = new THREE.MeshStandardMaterial({ color: '#8b7a66', roughness: 0.3 }), bulbs = new THREE.InstancedMesh(dropGeo, bm, 26);
+  for (let i = 0; i < 26; i++) {
+    const side = i < 8 ? -1 : i < 16 ? 1 : 0, k = i - 16;
+    bulbs.setMatrixAt(i, m4.compose(pos.set(side ? side * 1.15 : -0.96 + k * 0.2133, side ? -1.0 + (i % 8) * 0.345 : 1.4, 0.42), q0, scl.setScalar(0.058)));
+  }
+  group.add(bulbs);
+
+  const cars = [C.leverA, C.leverB].map((c, i) => {
+    const g = new THREE.Group(), m = mat(c, { rough: 0.3 }), red = mat(C.coral, { rough: 0.35 });
+    g.add(box(0.7, 0.26, 0.42, m, 0, 0.26, 0, 0.1), box(0.14, 0.48, 0.42, m, 0.28, 0.42, 0, 0.06), box(0.2, 0.2, 0.42, m, -0.27, 0.38, 0, 0.08));
+    for (const x of [-0.2, 0.2]) g.add(disc(0.09, 0.5, mat('#22292b'), x, 0.11, 0, 14));
+    const kid = doll(i ? C.sky : C.pink, i ? '#5a3a24' : '#c9772c');
+    kid.scale.setScalar(0.58);
+    kid.position.set(0.05, 0.18, 0);
+    const bar = new THREE.Group();
+    bar.position.set(-0.27, 0.46, 0);
+    for (const z of [-0.2, 0.24]) bar.add(box(0.44, 0.065, 0.05, red, 0.2, 0, z, 0.02));
+    bar.add(box(0.08, 0.08, 0.5, red, 0.42, 0, 0.02, 0.03), dot(0.06, red, 0, 0, 0.24));
+    g.add(kid);
+    weld(g).add(weld(bar));
+    g.scale.setScalar(0.94);
+    group.add(g);
+    return { g, lower: slider(tw, 0.45, (x) => (bar.rotation.z = (i ? 1.2 : 1.7) * (1 - x) + 0.05), ease.back) };
+  });
+  const light = new Light(4, 4, 0.4);
+  group.add(light.group);
+  const dim = new THREE.Color('#8b7a66'), lit = new THREE.Color('#fff0b0'), black = new THREE.Color('#000'), hot = new THREE.Color('#ffb52e');
+  const lights = slider(tw, 0.3, (x) => {
+    bm.color.lerpColors(dim, lit, x);
+    bm.emissive.lerpColors(black, hot, x);
+    light.level(x * 0.3);
+  }, ease.out);
+
+  const len = path.getLength();
+  let on = false, u = 0, speed = 0, stop = 0; // u è in giri: agli interi il treno è in stazione
+  const place = () => cars.forEach(({ g }, i) => {
+    const s = (((u + ((i ? -0.4 : 0.4) / len)) % 1) + 1) % 1, t = path.getTangentAt(s, scl);
+    path.getPointAt(s, g.position).setZ(0.71);
+    g.rotation.z = Math.atan2(-t.y, -t.x);
+  });
+  place();
+  return {
+    group,
+    set(v, levers, instant) {
+      if (on && !v) stop = Math.round(u + speed * 0.35); // la stazione più comoda, anche tornando indietro
+      on = !!v;
+      if (instant || tw.calm) {
+        u = stop = on && tw.calm ? 0.34 : 0;
+        speed = 0;
+        place();
+      }
+      lights(v, instant);
+      cars.forEach((c, i) => c.lower(levers[i], instant));
+    },
+    tick(dt) {
+      if (tw.calm || (!on && !speed && u === stop)) return;
+      if (on) {
+        speed += (0.42 - 0.12 * Math.sin(u * Math.PI) ** 2 - speed) * Math.min(1, dt * 2.5);
+      } else {
+        speed += (-20 * (u - stop) - 9 * speed) * dt;
+        if (Math.abs(u - stop) < 0.0015 && Math.abs(speed) < 0.01) u = stop = speed = 0;
+      }
+      u += speed * dt;
+      place();
+    },
+  };
+}
+
+export const THINGS: Record<ObjectKind, (tw: Tweens) => Thing> = {
+  bulb, fridge, safe, bell, park, stairs, door, belts, sprinkler, train,
+};

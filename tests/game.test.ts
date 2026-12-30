@@ -1,6 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GATES, ROWS, innerSources, outputs, signalOrder, type Circuit, type Gate } from '../src/game/circuit';
-import { Game, LEVELS, levelIndex } from '../src/game/game.svelte';
+import { Game, LEVELS, levelIndex, type GameEvent } from '../src/game/game.svelte';
+import { CHAPTERS } from '../src/game/levels';
+import { emptySave, migrate } from '../src/game/save';
 
 const halfAdder4: Circuit = {
   parts: [
@@ -34,44 +36,89 @@ describe('simulatore', () => {
 const game = () => {
   const g = new Game(false);
   g.pace = 0;
+  g.autoplay = false;
   return g;
 };
 const tick = () => new Promise((r) => setTimeout(r, 40));
 const ids = (g: Game) => g.actions.map((a) => a.id);
 const fillAll = (g: Game) => g.rows.forEach((r) => g.setRow(r));
+/** Dall'inizio del livello alle prove da scegliere. */
+const toCards = (g: Game, id: string) => {
+  g.start(levelIndex(id));
+  fillAll(g);
+  g.act('close');
+  if (!g.asking) g.act('ask');
+};
+/** Le prove in cui la lampada si accende davvero, o quelle in cui resta spenta. */
+const lit = (g: Game, on = 1) => g.cards.flatMap((c, i) => (g.result(c.levers) === on ? [i] : []));
 
 describe('livelli', () => {
-  it('ogni livello di scoperta si completa con tre stelle', () => {
-    LEVELS.forEach((l, i) => {
-      if (l.kind !== 'explore') return;
-      const g = game();
-      g.start(i);
-      fillAll(g);
-      expect(g.phase).toBe('full');
-      g.act('close');
-      if (l.gate !== 'FILO') g.act('ask');
-      for (let n = 0; n < 3; n++) {
-        expect(g.view.lamps[0].value).toBeNull(); // la risposta non trapela dalla scena
-        g.act(g.result(g.levers) ? 'yes' : 'no');
-        if (n < 2) g.act('ask');
+  it('ogni livello di scoperta si completa, e il pezzo va subito al lavoro', async () => {
+    for (const l of LEVELS) {
+      if (l.kind !== 'explore') continue;
+      const g = game(), events: GameEvent[] = [];
+      g.on((e) => events.push(e));
+      toCards(g, l.id);
+      expect([g.view.lamps[0].value, g.view.hidden]).toEqual([null, true]); // la risposta non trapela dalla scena
+      expect(g.view.parts.every((p) => p.out === null)).toBe(true);
+      const good = lit(g);
+      for (const i of good) {
+        expect(g.asking).toBe(true);
+        g.choose(i);
+        expect([g.levers, g.view.lamps[0].value]).toEqual([[...g.cards[i].levers], 1]); // la macchina fa davvero la prova
       }
-      expect(g.stars(l.id)).toEqual([true, true, true]);
+      expect(g.cards.map((c) => c.out)).toEqual(g.cards.map((c) => g.result(c.levers)));
+      expect(g.stars(l.id).slice(0, 3)).toEqual([true, true, true]);
       expect(ids(g)[0]).toBe('next');
-    });
+      expect(events).toContain('earn');
+      if (!l.use) continue;
+      g.act('next');
+      expect([g.round, g.title]).toEqual([1, l.use.title]);
+      expect(g.tray.at(-1)).toBe(l.gate); // solo i pezzi incontrati fin lì
+      expect(g.columns.map((c) => c.id)).not.toContain('cmp');
+      g.place(l.gate as Gate);
+      g.act('test');
+      await tick();
+      expect(g.stars(l.id)).toEqual([true, true, true, true]);
+      expect(events.at(-1)).toBe(l.id === 'nand' ? 'chapter' : 'level');
+      g.act('next');
+      expect(g.cur).toBe(levelIndex(l.id) + 1);
+    }
+  });
+
+  it('una prova sbagliata apre la scatola e non si perde quello che è già trovato', () => {
+    const g = game();
+    toCards(g, 'or');
+    const [first, ...others] = lit(g), [wrong] = lit(g, 0);
+    g.choose(first);
+    g.choose(wrong);
+    expect([g.asking, g.view.scene, g.view.lamps[0].value]).toEqual([true, 'bridges', 0]);
+    expect(g.cards[first].out).toBe(1);
+    g.flip(0); // dopo l'errore si può curiosare con le leve
+    expect(g.view.hidden).toBe(false);
+    others.forEach((i) => g.choose(i));
+    expect([g.asking, g.view.scene]).toEqual([false, 'bench']);
+    expect(g.stars('or')).toEqual([true, true, false, false]);
+    g.act('ask'); // «Ancora»: da capo, senza errori
+    lit(g).forEach((i) => g.choose(i));
+    expect(g.stars('or')).toEqual([true, true, true, false]);
+  });
+
+  it('muovere le leve prima di scegliere non svela la risposta', () => {
+    const g = game();
+    toCards(g, 'and');
+    g.setRow([1, 1]);
+    expect([g.view.lamps[0].value, g.asking]).toEqual([null, true]);
+    g.choose(lit(g)[0]);
+    expect(g.stars('and')).toEqual([true, true, true, false]);
   });
 
   it('sbirciare il quaderno toglie solo la terza stella', () => {
     const g = game();
-    g.start(levelIndex('and'));
-    fillAll(g);
-    g.act('close');
-    g.act('ask');
-    for (let n = 0; n < 3; n++) {
-      if (n === 1) g.openBook();
-      g.act(g.result(g.levers) ? 'yes' : 'no');
-      if (n < 2) g.act('ask');
-    }
-    expect(g.stars('and')).toEqual([true, true, false]);
+    toCards(g, 'and');
+    g.openBook();
+    g.choose(lit(g)[0]);
+    expect(g.stars('and')).toEqual([true, true, false, false]);
   });
 
   it('la scatola misteriosa non si vince tirando a caso', () => {
@@ -101,8 +148,8 @@ describe('livelli', () => {
   });
 
   it('nel livello del pezzo mancante una sola scelta è giusta', async () => {
-    const i = levelIndex('manca');
-    for (const [round, good] of (['NOT', 'AND', 'OR', 'NAND'] as Gate[]).entries())
+    const i = levelIndex('oggetti');
+    for (const [round, good] of (['OR', 'NAND', 'NOT', 'AND'] as Gate[]).entries())
       for (const gate of ['AND', 'OR', 'NOT', 'NAND'] as Gate[]) {
         const g = game();
         g.start(i, round);
@@ -119,9 +166,20 @@ describe('livelli', () => {
     g.start(levelIndex('travestito'));
     fillAll(g);
     expect(g.phase).toBe('quiz');
-    g.act('choice-0');
+    g.flip(0);
     expect(g.solved).toBe(false);
-    ['choice-1', 'question', 'choice-2', 'question'].forEach((a) => g.act(a));
+    g.flip(0); // C acceso e D spento: non ci riesce nessuno
+    expect(g.solved).toBe(true);
+    g.act('question');
+    expect(g.tray).toEqual(['AND', 'OR', 'NOT']);
+    g.place('OR');
+    await tick();
+    expect([g.solved, g.busy, g.parts.at(-1)!.type]).toEqual([false, false, null]);
+    g.place('NOT');
+    await tick();
+    expect(g.solved).toBe(true);
+    g.act('question');
+    expect(g.parts.length).toBe(1);
     expect(g.page).toBe('trucchi');
     g.act('next');
     wire(g, 'A>p1:0 A>p1:1 p1>L');
@@ -130,7 +188,18 @@ describe('livelli', () => {
     g.act('next');
     fillAll(g);
     g.probe('p1');
-    ['question', 'choice-1', 'question', 'choice-0', 'question'].forEach((a) => g.act(a));
+    g.act('question');
+    const out = g.columns.at(-1)!;
+    expect([g.view.lamps[0].value, g.view.parts[1].out, g.cell(out, [1, 1])]).toEqual([null, null, undefined]);
+    expect(g.view.probes[0].value).not.toBeNull(); // il filo C resta visibile
+    g.choose(lit(g, 0)[0]);
+    expect([g.solved, g.view.lamps[0].value, g.view.probes[0].value]).toEqual([false, 0, 1]);
+    g.choose(lit(g)[0]);
+    expect([g.solved, g.levers]).toEqual([true, [1, 1]]);
+    g.act('question');
+    g.place('AND');
+    await tick();
+    g.act('question');
     expect(g.stars('travestito')).toEqual([true, true, true, true]);
     const c = g.columns.find((c) => c.id === 'src:p1')!;
     expect(g.rows.map((r) => g.cell(c, r))).toEqual([1, 1, 1, 0]);
@@ -165,16 +234,42 @@ describe('livelli', () => {
     expect(g.stars('tuttonand')).toEqual([true, true]);
     g.start(levelIndex('scale'));
     fillAll(g);
-    ['choice-1', 'question', 'choice-0', 'question', 'choice-0', 'question', 'next'].forEach((a) => g.act(a));
+    g.probe('p1'); // il filo C è acceso: non è lui a fermare la luce
+    expect([g.solved, g.selected]).toEqual([false, 'wp3:0']);
+    g.flip(0);
+    g.touch('p2'); // con altre leve la risposta non vale: tornano al loro posto
+    expect([g.solved, g.levers]).toEqual([false, [1, 1]]);
+    g.touch('p2');
+    g.act('question');
+    g.touch('p1');
+    g.act('question');
+    expect(g.view.lamps[0].value).toBe(1);
+    g.touch('p2');
+    expect([g.solved, g.view.lamps[0].value, g.wires.length]).toEqual([true, 0, 6]);
+    g.act('question');
+    expect([g.phase, g.wires.length]).toEqual(['ok', 7]);
+    g.act('next');
     wire(g, 'A>p1:0 B>p1:1 A>p2:0 B>p2:1 p1>p3:0 p2>p3:1 p3>L');
     g.act('test');
     await tick();
     expect(g.stars('scale')).toEqual([true, true, true]);
   });
 
-  it('uno più uno: il primo tentativo dice 3, e servono due macchine per tre stelle', async () => {
+  it('uno più uno: prima la lampada che vale 2, poi il conto; servono due macchine per tutte le stelle', async () => {
     const g = game();
     g.start(levelIndex('somma'));
+    expect(g.view.lamps.map((l) => l.id)).toEqual(['L2']);
+    expect(g.view.plates).toBeNull();
+    g.place('AND');
+    wire(g, 'A>p1:0 B>p1:1 p1>L2');
+    g.act('test');
+    await tick();
+    expect(g.stars('somma')).toEqual([true, false, false, false]);
+    const key = g.view.key;
+    g.act('next');
+    expect([g.view.key, g.view.lamps.length, g.parts.length]).toEqual([key, 2, 1]); // la macchina resta sul banco
+    expect(g.message).toContain('la conosci già');
+    g.act('clear');
     g.place('OR');
     g.place('AND');
     wire(g, 'A>p1:0 B>p1:1 A>p2:0 B>p2:1 p1>L1 p2>L2');
@@ -186,25 +281,74 @@ describe('livelli', () => {
     wire(g, 'A>p1:0 B>p1:1 A>p2:0 B>p2:1 p2>p3:0 p1>p4:0 p3>p4:1 p4>L1 p2>L2');
     g.act('test');
     await tick();
-    expect(g.stars('somma')).toEqual([true, true, false]);
+    expect(g.stars('somma')).toEqual([true, true, true, false]);
     g.act('clear');
     for (let i = 0; i < 5; i++) g.place('NAND');
     wire(g, 'A>p1:0 B>p1:1 A>p2:0 p1>p2:1 p1>p3:0 B>p3:1 p2>p4:0 p3>p4:1 p1>p5:0 p1>p5:1 p4>L1 p5>L2');
     g.act('test');
     await tick();
-    expect(g.stars('somma')).toEqual([true, true, true]);
+    expect(g.stars('somma')).toEqual([true, true, true, true]);
     g.undo();
     expect(g.wires.length).toBe(11);
   });
 
-  it('ogni domanda ha una risposta e ogni richiesta un indizio', () => {
-    for (const l of LEVELS)
-      if (l.kind === 'build') {
-        expect(l.starRound.length).toBe(l.stars.length);
-        for (const r of l.rounds) {
-          if (r.want) expect(r.hint, r.intro).toBeTruthy();
-          for (const q of r.quiz ?? []) expect(q.touch ?? q.choices[q.answer!], q.text).toBeTruthy();
+  it('ogni richiesta ha un indizio, ogni domanda una frase per l’errore', () => {
+    for (const l of LEVELS) {
+      if (l.kind === 'build') expect(l.starRound.length).toBe(l.stars.length);
+      const rounds = l.kind === 'build' ? l.rounds : l.kind === 'explore' && l.use ? [l.use] : [];
+      for (const r of rounds) {
+        expect(r.star).toBeLessThan(l.stars.length);
+        if (r.want) expect(r.hint, r.intro).toBeTruthy();
+        for (const q of r.quiz ?? []) {
+          if (q.do === 'touch' || q.do === 'cards') expect(q.wrong, q.text).toBeTruthy();
+          if (q.do === 'touch' || q.do === 'cut') expect(q.levers, q.text).toBeTruthy();
         }
       }
+    }
+    expect(CHAPTERS.map((c) => c.from)).toEqual([0, ...CHAPTERS.slice(0, -1).map((c) => c.to)]);
+    expect(CHAPTERS.at(-1)!.to).toBe(LEVELS.length);
+  });
+});
+
+describe('avanti da solo', () => {
+  afterEach(() => void vi.useRealTimers());
+  const answered = () => {
+    vi.useFakeTimers();
+    const g = new Game(false);
+    g.start(levelIndex('travestito'));
+    fillAll(g);
+    g.flip(0);
+    g.flip(0);
+    return g;
+  };
+  it('dopo una risposta giusta passa alla prossima', () => {
+    const g = answered();
+    const { id, wait } = g.actions[0];
+    expect(id).toBe('question');
+    vi.advanceTimersByTime(wait! - 1);
+    expect(g.question).toBe(0);
+    vi.advanceTimersByTime(1);
+    expect([g.question, g.auto]).toEqual([1, null]);
+  });
+  it('chi muove le leve resta, e il pulsante aspetta', () => {
+    const g = answered();
+    g.flip(0);
+    vi.advanceTimersByTime(60000);
+    expect([g.question, g.actions[0].id, g.actions[0].wait]).toEqual([0, 'question', undefined]);
+  });
+  it('uscendo dal livello si ferma tutto', () => {
+    const g = answered();
+    g.leave();
+    vi.advanceTimersByTime(60000);
+    expect([g.screen, g.question]).toEqual(['map', 0]);
+  });
+});
+
+describe('salvataggio', () => {
+  it('nessuna stella si perde passando alla nuova versione', () => {
+    const old = { ...emptySave(), v: undefined, stars: { and: [1, 1, 0], manca: [1, 1, 0, 1], somma: [1, 0, 1], mistero: [1, 0, 0] } } as never;
+    const now = migrate(old);
+    expect(now.stars).toEqual({ and: [1, 1, 0, 1], not: [0, 0, 0, 1], nand: [0, 0, 0, 1], somma: [1, 1, 0, 1], mistero: [1, 0, 0] });
+    expect(migrate(now)).toEqual(now);
   });
 });

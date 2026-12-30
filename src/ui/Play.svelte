@@ -4,6 +4,7 @@
   import type { Game } from '../game/game.svelte';
   import type { Rect } from '../scene/stage';
   import Icon from './Icon.svelte';
+  import LeverCard from './LeverCard.svelte';
   import MiniTable from './MiniTable.svelte';
   import Notebook from './Notebook.svelte';
   import Star from './Star.svelte';
@@ -29,7 +30,6 @@
     return () => ro.disconnect();
   });
 
-  const streak = $derived(game.level.kind === 'mystery' || game.phase === 'ask');
   const mystery = $derived(game.level.kind === 'mystery');
 
   // un tocco sulla cassetta aggiunge il pezzo; un trascinamento lo porta sul banco
@@ -55,7 +55,7 @@
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
   $effect(() => {
     if (!game.newStars.length) return;
-    toast = [...untrack(() => toast), ...game.newStars];
+    toast = [...untrack(() => toast), ...game.newStars].slice(-3);
     game.newStars = [];
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => (toast = []), 3200);
@@ -71,18 +71,18 @@
     </div>
     <div class="panel">
       <div class="text">
-        <h2><small>{game.cur + 1}</small>{game.title}</h2>
+        {#key game.title}<h2><small>{game.cur + 1}</small>{game.title}</h2>{/key}
         <p role="status">{game.message}</p>
-        {#if streak}
+        {#if mystery}
           <div class="streak">Di fila {#each [0, 1, 2] as i}<u class={{ y: i < game.streak }}></u>{/each}</div>
         {/if}
-        {#if game.free && game.phase === 'ok'}
+        {#if game.counting && game.phase === 'ok'}
           <label>Come la chiami? <input name="nome-macchina" maxlength="12" autocomplete="off" bind:value={game.save.name} onchange={() => game.store()} /></label>
         {/if}
       </div>
       {#if game.actions.length}
         <div class="actions">
-          {#each game.actions as a (a.id)}<button class={{ main: a.main, off: a.id === 'no', tables: a.id === 'tables' }} disabled={game.busy} onclick={() => game.act(a.id)}>{a.label}</button>{/each}
+          {#each game.actions as a (a.id)}<button class={{ main: a.main, wait: a.wait, tables: a.id === 'tables' }} style:--wait="{a.wait}ms" disabled={game.busy} onclick={() => game.act(a.id)}>{a.label}</button>{/each}
         </div>
       {/if}
     </div>
@@ -97,11 +97,18 @@
   <footer>
     {#if game.detailed}
       <div class="tools">
-        <button class={{ gone: !game.canSlow && !game.busy }} disabled={!game.canSlow} onclick={() => game.act('slow')}><Icon name="step" /> Passo passo</button>
+        <button class={{ gone: !game.canSlow && (!game.busy || game.twin) }} disabled={!game.canSlow} onclick={() => game.act('slow')}><Icon name="step" /> Passo passo</button>
         {#if game.free}
           <button disabled={!game.canUndo || game.busy || !!game.slow} onclick={() => game.undo()}><Icon name="undo" /> Annulla</button>
           <span>{game.parts.length === 1 ? '1 pezzo' : `${game.parts.length} pezzi`}</span>
         {/if}
+      </div>
+    {/if}
+    {#if game.cards.length}
+      <div class="tray cards" style="--n:{game.cards.length}">
+        {#each game.cards as c, i}
+          <button class={{ lit: c.out === 1, dark: c.out === 0 }} aria-label="{c.wire === undefined ? game.describe(c.levers) : c.wire ? 'filo C acceso' : 'filo C spento'}{c.out === null ? '' : c.out ? ': accesa' : ': spenta'}" onclick={() => game.choose(i)}><LeverCard card={c} /></button>
+        {/each}
       </div>
     {/if}
     {#if game.tray.length}
@@ -127,12 +134,15 @@
   .got { display: none; }
   .panel { flex: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; background: var(--deep); color: #fff; border-radius: 20px; padding: 12px 18px; min-height: 144px; box-shadow: 0 6px 0 #06262a, 0 14px 26px #0004; }
   .text { flex: 1 1 280px; }
-  h2 { font-size: 21px; font-weight: 800; line-height: 1.2; margin-bottom: 3px; }
+  h2 { font-size: 21px; font-weight: 800; line-height: 1.2; margin-bottom: 3px; animation: title 0.45s cubic-bezier(0.3, 1.4, 0.5, 1) both; }
+  @keyframes title { from { transform: translateX(28px); opacity: 0; } }
   small { display: inline-grid; place-items: center; min-width: 30px; height: 30px; border-radius: 15px; background: var(--on); color: var(--ink); font-size: 16px; margin-right: 9px; }
   p { font-size: 18px; line-height: 1.38; }
   .actions { display: flex; flex-wrap: wrap; gap: 10px; }
   .actions button { min-height: 54px; font-size: 18px; box-shadow: 0 4px 0 #06262a; }
-  .actions .off { background: #2b7c86; color: #fff; }
+  /* il pulsante si riempie: quando è pieno si preme da solo */
+  .actions .wait { background: linear-gradient(var(--on) 0 0) 0 0 / 100% 100% no-repeat #fff3b8; animation: fill var(--wait) linear; }
+  @keyframes fill { from { background-size: 0% 100%; } }
   .streak { display: flex; gap: 6px; align-items: center; margin-top: 6px; font-size: 15px; }
   .streak u { width: 17px; height: 17px; border-radius: 50%; border: 2px solid #fff; }
   .streak u.y { background: var(--on); border-color: var(--on); }
@@ -147,9 +157,12 @@
   .tools { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; justify-content: center; max-width: 236px; }
   .tools button { display: flex; gap: 8px; align-items: center; }
   .gone { visibility: hidden; }
-  .tools span { background: #3f240f; color: #fff; border-radius: 20px; padding: 6px 14px; font-size: 15px; }
+  .tools span { background: #24122e; color: #fff; border-radius: 20px; padding: 6px 14px; font-size: 15px; }
   .tray { flex: 0 1 calc(var(--n) * 160px); display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: 10px; justify-content: center; }
   .tray button { touch-action: none; cursor: grab; padding: 6px 6px 10px; font-weight: 400; font-size: 15px; line-height: 1.2; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+  .tray.cards button { cursor: pointer; padding: 10px 8px; transition: background 0.2s; }
+  .cards .lit { background: #fff3b8; }
+  .cards .dark { background: #b9c4c2; }
   .tray img { width: 92px; max-width: 100%; height: auto; pointer-events: none; }
   aside { grid-area: side; display: flex; min-height: 0; }
   aside > :global(*) { flex: 1; max-height: 100%; align-self: flex-start; }
@@ -204,5 +217,5 @@
     .tray button span:not(:global(.mini)) { display: none; }
     .tray button :global(.mini) { display: none; }
   }
-  @media (prefers-reduced-motion: reduce) { .toast span { animation: none; } }
+  @media (prefers-reduced-motion: reduce) { .toast span, h2 { animation: none; } }
 </style>

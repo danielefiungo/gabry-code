@@ -82,7 +82,7 @@ export class Sound {
       case 'place': this.fx.knock(t + 0.12, 700, 0.9, 0.1); this.fx.tone(150, t + 0.12, 0.16, 0.5, { to: 80 }); break;
       case 'remove': this.fx.tone(400, t, 0.2, 0.24, { to: 140 }); break;
       case 'box': this.fx.knock(t + 0.15, 500, 0.9, 0.12); this.fx.tone(120, t + 0.15, 0.2, 0.5, { to: 70 }); break;
-      case 'cover': this.fx.tone(700, t, 0.3, 0.16, { to: 240 }); this.fx.knock(t + 0.3, 900, 0.5); break;
+      case 'off': this.fx.tone(520, t, 0.35, 0.16, { to: 140 }); break;
       case 'open': [67, 72, 76].forEach((n, i) => this.fx.marimba(n, t + i * 0.08, 0.35)); break;
       case 'tap': this.fx.tone(760, t, 0.05, 0.13); break;
       case 'probe': this.fx.marimba(84, t, 0.3); break;
@@ -90,7 +90,12 @@ export class Sound {
       case 'right': this.fx.marimba(76, t, 0.4); this.fx.marimba(83, t + 0.11, 0.4); break;
       case 'wrong': this.fx.tone(hz(60), t, 0.22, 0.26, { type: 'triangle' }); this.fx.tone(hz(57), t + 0.17, 0.32, 0.26, { type: 'triangle' }); break;
       case 'star': [84, 88, 91].forEach((n, i) => this.fx.marimba(n, t + 0.18 + i * 0.07, 0.24)); break;
-      case 'win': [60, 64, 67, 72, 76, 79, 84].forEach((n, i) => this.fx.marimba(n, t + 0.05 + i * 0.085, 0.42)); break;
+      case 'win': [67, 72, 76, 79].forEach((n, i) => this.fx.marimba(n, t + 0.05 + i * 0.085, 0.4)); break;
+      case 'level': [60, 64, 67, 72, 76, 79, 84].forEach((n, i) => this.fx.marimba(n, t + 0.05 + i * 0.085, 0.42)); break;
+      case 'chapter':
+        [60, 64, 67, 72, 67, 72, 76, 79, 76, 79, 84, 88].forEach((n, i) => this.fx.marimba(n, t + 0.05 + i * 0.1, 0.42));
+        for (const n of [60, 67, 72, 76, 84]) this.fx.marimba(n, t + 1.35, 0.4);
+        break;
     }
   }
 

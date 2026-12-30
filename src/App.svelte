@@ -2,7 +2,7 @@
   import { onMount, untrack } from 'svelte';
   import { Sound } from './audio/audio';
   import type { Gate } from './game/circuit';
-  import { Game, levelIndex } from './game/game.svelte';
+  import { Game, LEVELS, levelIndex } from './game/game.svelte';
   import type { View } from './game/view';
   import { Stage, type Rect } from './scene/stage';
   import Icon from './ui/Icon.svelte';
@@ -20,11 +20,13 @@
   let stage = $state.raw<Stage | null>(null);
   let thumbs = $state.raw<Record<Gate, string> | null>(null);
   let broken = $state(false);
+  /** il pezzo appena imparato, che vola nel quaderno */
+  let earned = $state.raw<{ gate: Gate; x: number; y: number } | null>(null);
 
   onMount(() => {
     try {
       thumbs = Stage.thumbs();
-      stage = new Stage(canvas, {
+      const s = new Stage(canvas, {
         flip: (i) => game.flip(i),
         connect: (a, b) => game.connect(a, b),
         disconnect: (t) => game.disconnect(t),
@@ -36,7 +38,14 @@
         removePart: (id) => game.removePart(id),
         place: (g, at) => game.place(g, at),
         drag: (w) => sound.play(w),
+        touch: (from) => game.touch(from),
+        hole: () => {
+          const r = document.querySelector('.hole')?.getBoundingClientRect();
+          return r ? { x: r.x, y: r.y, w: r.width, h: r.height } : null;
+        },
       });
+      progress(s);
+      stage = s;
     } catch (e) {
       console.error(e);
       broken = true;
@@ -50,7 +59,13 @@
 
   game.on((e) => {
     sound.play(e);
-    if (e === 'win') stage?.celebrate();
+    if (e === 'right' || e === 'open') stage?.celebrate('small');
+    else if (e === 'win') stage?.celebrate('round');
+    else if (e === 'level' || e === 'chapter') stage?.celebrate(e);
+    else if (e === 'earn') {
+      const at = stage?.partAt('p1'), gate = game.view.parts[0]?.type;
+      if (at && gate) earned = { gate, ...at };
+    }
   });
 
   // la scena segue lo stato del gioco
@@ -64,17 +79,43 @@
     last = v;
   });
 
+  // una lucina accesa per ogni stella
+  const progress = (s: Stage) => s.progress(LEVELS.map((l) => game.stars(l.id)), game.screen === 'play' ? game.cur : -1);
+  $effect(() => {
+    if (stage) progress(stage);
+  });
+
   const hole = (r: Rect) => stage?.setHole(r);
   $effect(() => {
     if (stage && game.screen === 'map') stage.setHole({ x: innerWidth * 0.1, y: innerHeight * 0.1, w: innerWidth * 0.8, h: innerHeight * 0.8 });
   });
 
+  /** Dal banco alla pagina «Pezzi»: adesso quel pezzo è di chi gioca. */
+  function fly(el: HTMLElement) {
+    const frame = requestAnimationFrame(() => {
+      const tab = document.querySelector('[data-tab="pezzi"]'), to = tab?.getBoundingClientRect();
+      if (!to || stage?.calm) return void (earned = null);
+      const place = (x: number, y: number, s: number) => `translate(${x}px, ${y}px) translate(-50%, -50%) scale(${s})`;
+      const { x, y } = earned!, tx = to.x + to.width / 2, ty = to.y + to.height / 2;
+      const a = el.animate(
+        [
+          { transform: place(x, y, 0.7), opacity: 0 },
+          { transform: place(x, y - 40, 1.25), opacity: 1, offset: 0.35 },
+          { transform: place((x + tx) / 2, Math.max(90, Math.min(y, ty) - 60), 0.95), opacity: 1, offset: 0.7 },
+          { transform: place(tx, ty, 0.2), opacity: 0.6 },
+        ],
+        { duration: 1500, easing: 'ease-in-out' },
+      );
+      a.onfinish = () => {
+        earned = null;
+        tab!.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.18)', background: '#ffd52e' }, { transform: 'scale(1)' }], { duration: 500, easing: 'ease-out' });
+      };
+    });
+    return () => cancelAnimationFrame(frame);
+  }
+
   function play() {
     sound.unlock();
-    game.screen = 'map';
-  }
-  function toMap() {
-    game.act('leave');
     game.screen = 'map';
   }
   function toggle(k: 'music' | 'sound') {
@@ -92,18 +133,20 @@
       game.undo();
     } else if (e.ctrlKey || e.metaKey || e.altKey) return;
     else if (k === 'a' || k === 'b') game.flip(k === 'a' ? 0 : 1);
+    else if (/^[c-j]$/.test(k)) game.probe('p' + (k.charCodeAt(0) - 98));
+    else if (/^[1-4]$/.test(k)) game.choose(Number(k) - 1);
     else if (k === 'delete' || k === 'backspace') game.removeSelected();
     else if (k === 'escape') game.selected = game.pending = null;
   }
 </script>
 
 <svelte:window onkeydown={keys} onpointerdown={() => sound.unlock()} />
-<svelte:document onvisibilitychange={() => sound.pause(document.hidden)} />
+<svelte:document onvisibilitychange={() => { sound.pause(document.hidden); if (document.hidden) game.stay(); }} />
 
 <canvas bind:this={canvas} aria-label="Banco di lavoro. Tasti A e B per muovere le leve."></canvas>
 
 {#snippet controls()}
-  {#if game.screen === 'play'}<button class="ic" onclick={toMap} aria-label="Torna ai livelli"><Icon name="map" /></button>{/if}
+  {#if game.screen === 'play'}<button class="ic" onclick={() => { earned = null; game.leave(); }} aria-label="Torna ai livelli"><Icon name="map" /></button>{/if}
   <button class="ic" onclick={() => toggle('music')} aria-pressed={game.save.music} aria-label="Musica"><Icon name="music" off={!game.save.music} /></button>
   <button class="ic" onclick={() => toggle('sound')} aria-pressed={game.save.sound} aria-label="Suoni"><Icon name="sound" off={!game.save.sound} /></button>
 {/snippet}
@@ -117,6 +160,7 @@
     <LevelMap {game} {thumbs} {controls} />
   {:else}
     <Play {game} {thumbs} {controls} onhole={hole} ondrag={(g, e) => stage?.dragFromTray(g, e)} />
+    {#if earned}<img class="earned" src={thumbs[earned.gate]} alt="" {@attach fly} />{/if}
   {/if}
 {/if}
 
@@ -124,5 +168,6 @@
   canvas { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; outline: none; }
   @media (max-height: 520px) and (orientation: landscape) { .ic { width: 44px; min-height: 44px; } }
   .ic { width: 48px; padding: 0; display: grid; place-items: center; }
+  .earned { position: fixed; left: 0; top: 0; width: 220px; opacity: 0; pointer-events: none; z-index: 5; filter: drop-shadow(0 12px 14px #0006); }
   .broken { position: fixed; inset: 0; display: grid; place-items: center; background: var(--paper); padding: 24px; text-align: center; }
 </style>

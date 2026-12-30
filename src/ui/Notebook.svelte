@@ -23,7 +23,7 @@
     </div>
   {:else}
     <div class="tabs">
-      {#each pages as [id, label]}<button class={{ small: id === 'stelle' }} aria-pressed={game.page === id} onclick={() => (game.page = id)}>{label}</button>{/each}
+      {#each pages as [id, label]}<button class={{ small: id === 'stelle' }} aria-pressed={game.page === id} data-tab={id} onclick={() => (game.page = id)}>{label}</button>{/each}
     </div>
     <div class="page">
       {#if game.page === 'prove'}
@@ -72,7 +72,7 @@
     {#each LEVELS[game.cur].stars as s, i}
       <li>
         <Star on={game.hasStar(game.level.id, i)} />
-        {#if game.level.kind === 'build'}<button class="link" onclick={() => game.openStar(i)}>{s}</button>{:else}<span>{s}</span>{/if}
+        {#if game.starRound(i) !== null}<button class="link" onclick={() => game.openStar(i)}>{s}</button>{:else}<span>{s}</span>{/if}
       </li>
     {/each}
   </ul>
@@ -136,6 +136,7 @@
     .trick { grid-template-columns: 230px 1fr; font-size: 17px; align-content: center; }
   }
   @media (max-height: 520px) and (orientation: landscape) {
+    th { font-size: 11px; }
     .tabs { grid-template-columns: 1fr 1fr; }
     .tabs button { min-height: 36px; }
     .cards { grid-template-columns: 1fr 1fr; }

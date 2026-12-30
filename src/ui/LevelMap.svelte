@@ -1,14 +1,9 @@
 <script lang="ts">
   import { ALL_GATES, type Gate } from '../game/circuit';
   import { LEVELS, type Game } from '../game/game.svelte';
+  import { CHAPTERS } from '../game/levels';
   import Star from './Star.svelte';
   let { game, thumbs, controls }: { game: Game; thumbs: Record<Gate, string>; controls: import('svelte').Snippet } = $props();
-  const chapters = [
-    { name: 'Scopri i pezzi', from: 0, to: 5 },
-    { name: 'Fai il detective', from: 5, to: 6 },
-    { name: 'Completa e smonta', from: 6, to: 10 },
-    { name: 'Costruisci', from: 10, to: 11 },
-  ];
   const done = (i: number) => game.stars(LEVELS[i].id).some(Boolean);
   const next = $derived(LEVELS.findIndex((_, i) => !done(i)));
   const total = $derived(LEVELS.reduce((n, l) => n + game.stars(l.id).filter(Boolean).length, 0));
@@ -22,7 +17,7 @@
     <div class="controls">{@render controls()}</div>
   </header>
   <div class="list">
-    {#each chapters as c}
+    {#each CHAPTERS as c}
       <section style="--n:{c.to - c.from}">
         <h2>{c.name}</h2>
         <div class="cards">
@@ -43,7 +38,7 @@
 </div>
 
 <style>
-  .map { position: fixed; inset: 0; overflow-y: auto; background: #2a1505b8; color: #fff; padding: calc(18px + var(--safe-t)) max(4vw, 16px) calc(28px + var(--safe-b)); }
+  .map { position: fixed; inset: 0; overflow-y: auto; background: #1c0d26c4; color: #fff; padding: calc(18px + var(--safe-t)) max(4vw, 16px) calc(28px + var(--safe-b)); }
   header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; max-width: 1180px; margin: 0 auto 18px; }
   h1 { font-size: clamp(30px, 4.4vw, 46px); font-weight: 800; line-height: 1.05; }
   .tot { display: flex; align-items: center; gap: 6px; background: var(--paper); color: var(--ink); border-radius: 22px; padding: 6px 16px 6px 10px; font-weight: 600; }
@@ -56,7 +51,7 @@
   .cards button { position: relative; min-height: 132px; padding: 14px 14px 12px; text-align: left; display: flex; flex-direction: column; gap: 6px; border-radius: 18px; box-shadow: 0 6px 0 var(--edge); }
   .cards button.next { background: var(--on); }
   .n { font-weight: 800; font-size: 26px; line-height: 1; }
-  img { position: absolute; right: 8px; bottom: 5px; width: 88px; }
+  img { position: absolute; right: 10px; top: 8px; width: 68px; }
   .kit { position: absolute; right: 14px; top: 0; bottom: 0; display: flex; align-items: center; gap: 6px; }
   .kit img { position: static; width: 104px; }
   .t { font-size: 17px; line-height: 1.22; flex: 1; }
@@ -67,7 +62,6 @@
     section { margin-bottom: 22px; }
     .cards { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 14px 12px; }
     .t { font-size: 15.5px; }
-    img { width: 66px; }
     .kit { display: none; }
   }
 </style>

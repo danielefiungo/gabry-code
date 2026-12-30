@@ -1,0 +1,34 @@
+<script lang="ts">
+  import { type Card } from '../game/game.svelte';
+  let { card }: { card: Card } = $props();
+  const COLORS = ['#b394ea', '#86d6a0'];
+  const at = (i: number) => (card.levers.length === 1 ? 42 : 22 + i * 40);
+</script>
+
+<!-- le leve viste di fronte, oppure la pallina di un filo; a destra la lampada, che si accende quando la prova è fatta -->
+<svg viewBox="0 0 132 62" aria-hidden="true">
+  {#if card.wire !== undefined}
+    <path d="M6 31H78" stroke={card.wire ? '#e0a800' : '#0a2b2f'} stroke-width="8" stroke-linecap="round" />
+    <circle cx="42" cy="31" r="21" fill={card.wire ? '#ffd52e' : '#0a2b2f'} stroke="#2a1a12" stroke-width="2.5" />
+    <text x="42" y="32" style:fill={card.wire ? '#2a1a12' : '#fff'}>C</text>
+  {:else}
+    {#each card.levers as on, i}
+      <rect x={at(i) - 11} y="6" width="22" height="50" rx="7" fill="#c3cfcf" />
+      <rect x={at(i) - 3.5} y="14" width="7" height="34" rx="3.5" fill="#1a2c2e" />
+      <circle cx={at(i)} cy={on ? 17 : 45} r="13" fill={COLORS[i]} stroke="#2a1a12" stroke-width="2" />
+      <text x={at(i)} y={on ? 18 : 46} class="s">{'AB'[i]}</text>
+    {/each}
+  {/if}
+  <g transform="translate(108 28)">
+    {#if card.out}<circle r="22" fill="#ffd52e" opacity="0.45" />{/if}
+    <path d="M-7 15C-7 9-14 6-14-4A14 14 0 0 1 14-4C14 6 7 9 7 15Z" fill={card.out ? '#ffd52e' : card.out === 0 ? '#0a2b2f' : '#fff'} stroke="#2a1a12" stroke-width="2.5" stroke-dasharray={card.out === null ? '4 4' : undefined} />
+    <path d="M-6 20H6" stroke="#2a1a12" stroke-width="4" stroke-linecap="round" />
+    {#if card.out === null}<text y="-1" class="s">?</text>{/if}
+  </g>
+</svg>
+
+<style>
+  svg { display: block; width: 100%; max-width: 150px; height: auto; }
+  text { font: 800 21px Lexend, sans-serif; fill: #2a1a12; text-anchor: middle; dominant-baseline: central; }
+  .s { font-size: 15px; }
+</style>

@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { isOutput, partOf, type Bit, type Gate } from '../game/circuit';
-import type { View } from '../game/view';
-import { Bead, Bridges, Lever, PartActor, Pin, Plate, WIRE_Z, WireActor, gear, type Flow } from './actors';
+import { TWIN_LAMP, type View } from '../game/view';
+import { Bead, Bridges, Lever, Lights, PartActor, Pin, Plate, WIRE_Z, WireActor, type Flow } from './actors';
 import { C, Label, Tweens, box, disc, dispose, ease, gateBody, mat, mesh, pegTexture, rod, signal, woodTexture } from './kit';
 import { Layout, type XY } from './layout';
-import { Cover, THINGS, type Thing } from './objects';
+import { THINGS, type Thing } from './objects';
 
 export interface StageEvents {
   flip(i: number): void;
@@ -19,7 +19,14 @@ export interface StageEvents {
   removePart(id: string): void;
   place(type: Gate, at: { x: number; y: number }): void;
   drag(what: 'pick' | 'snap'): void;
+  /** un filo toccato come risposta: arriva il pezzo da cui parte */
+  touch(from: string): void;
+  /** lo spazio libero per il banco, misurato adesso; null se non c'è */
+  hole(): Rect | null;
 }
+export type Party = 'small' | 'round' | 'level' | 'chapter';
+/** Inquadratura: distanza della camera e spostamento in pixel. */
+interface Shot { d: number; x: number; y: number }
 export interface Rect { x: number; y: number; w: number; h: number }
 
 type Drag =
@@ -37,17 +44,23 @@ export class Stage {
   private camera = new THREE.PerspectiveCamera(26, 1, 1, 120);
   private ray = new THREE.Raycaster();
   private tw = new Tweens();
+  /** movimenti della camera e dei banchi: non si fermano quando cambiano i pezzi */
+  private cam = new Tweens();
   private layout = new Layout();
   private view: View | null = null;
   private hole: Rect = { x: 0, y: 0, w: 1, h: 1 };
   private root = new THREE.Group();
+  /** il banco con tutto quello che ci sta sopra: scorre via intero quando ne arriva un altro */
+  private deck = new THREE.Group();
   private bench = new THREE.Group();
-  private decor = new THREE.Group();
-  private gears: { g: THREE.Object3D; v: number }[] = [];
+  private lights: Lights | null = null;
+  /** le stelle prese, livello per livello, e il livello in corso */
+  private stars: boolean[][] = [];
+  private level = -1;
   private levers: Lever[] = [];
   private links: THREE.Mesh[] = [];
   private lampLinks = new Map<string, THREE.Mesh>();
-  private lamps = new Map<string, { thing: Thing; cover: Cover; holder: THREE.Group }>();
+  private lamps = new Map<string, { thing: Thing; ask: Label; holder: THREE.Group }>();
   private parts = new Map<string, PartActor>();
   private pins = new Map<string, Pin>();
   private wires = new Map<string, WireActor>();
@@ -58,7 +71,7 @@ export class Stage {
   private temp: WireActor;
   private ghost: THREE.Object3D | null = null;
   private current: THREE.InstancedMesh;
-  private confetti: { mesh: THREE.InstancedMesh; p: { x: THREE.Vector3; v: THREE.Vector3; r: THREE.Euler; s: number }[]; t: number } | null = null;
+  private confetti: { mesh: THREE.InstancedMesh; p: { x: THREE.Vector3; v: THREE.Vector3; r: THREE.Euler; s: number; wait: number }[]; t: number; life: number } | null = null;
   private drag: Drag | null = null;
   private key = '';
   private time = 0;
@@ -70,6 +83,9 @@ export class Stage {
   private stale = true;
   private frame = 0;
   private built = '';
+  private sized = '';
+  private shot: Shot | null = null;
+  private aim: Shot | null = null;
   private wood: THREE.Texture;
   private peg: THREE.Texture;
   calm = false;
@@ -82,14 +98,14 @@ export class Stage {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.autoUpdate = false;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
-    this.calm = this.tw.calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    this.calm = this.tw.calm = this.cam.calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
     const s = this.scene;
-    s.background = new THREE.Color('#5f3a1c');
+    s.background = new THREE.Color(C.dusk);
     const pm = new THREE.PMREMGenerator(this.renderer);
     s.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
     s.environmentIntensity = 0.42;
-    s.add(new THREE.HemisphereLight('#fff4e0', '#8a6a4a', 1.15));
+    s.add(new THREE.HemisphereLight('#fff4e0', '#7a5a86', 1.15));
     const sun = new THREE.DirectionalLight('#fff0d6', 2.5);
     sun.position.set(-7, 8, 15);
     sun.castShadow = true;
@@ -98,14 +114,13 @@ export class Stage {
     sun.shadow.normalBias = 0.03;
     sun.shadow.radius = 4;
     s.add(sun, this.root);
-    this.root.add(this.decor, this.bench);
+    this.root.add(this.deck);
+    this.deck.add(this.bench);
 
-    const table = woodTexture('#8d5a30', '#4c2a10', 6);
-    table.repeat.set(9, 6.6);
-    const t = mesh(new THREE.PlaneGeometry(222, 150), new THREE.MeshStandardMaterial({ map: table, roughness: 0.75 }), 0, 0, -0.62);
+    const t = mesh(new THREE.PlaneGeometry(222, 150), mat(C.dusk, { rough: 0.85 }), 0, 0, -0.62);
     t.castShadow = false;
     s.add(t);
-    this.wood = woodTexture('#edc588', '#a8672a', 1);
+    this.wood = woodTexture('#edc588', '#a8672a');
     this.peg = pegTexture();
 
     this.temp = new WireActor(this.tw, 0.1);
@@ -117,7 +132,7 @@ export class Stage {
     this.current = new THREE.InstancedMesh(new THREE.SphereGeometry(0.085, 10, 8), new THREE.MeshBasicMaterial({ color: '#fffbe8', toneMapped: false }), BEADS);
     this.current.count = 0;
     this.current.frustumCulled = false;
-    this.root.add(this.temp.group, this.cross, this.current);
+    this.deck.add(this.temp.group, this.cross, this.current);
 
     canvas.addEventListener('pointerdown', this.down);
     canvas.addEventListener('pointermove', this.move);
@@ -161,15 +176,35 @@ export class Stage {
     this.hole = h;
     this.fit();
   }
-  private fit() {
+  /**
+   * La larghezza del banco si decide quando ne arriva uno nuovo o quando cambia la finestra.
+   * Mentre si gioca il pannello può crescere e la cassetta sparire: si muove solo la camera.
+   */
+  private fit(fresh = false) {
     const vw = innerWidth, vh = innerHeight, h = this.hole;
     if (h.w < 40 || h.h < 40) return;
-    this.renderer.setSize(vw, vh, false);
-    this.camera.aspect = vw / vh;
-    this.layout.resize((h.w / h.h) * Math.cos(TILT));
-    const { W, H } = this.layout;
-    const sig = W.toFixed(2);
+    const win = `${vw}x${vh}`, resized = win !== this.sized;
+    if (resized) {
+      this.sized = win;
+      this.renderer.setSize(vw, vh, false);
+    }
+    if (resized || fresh) this.layout.resize((h.w / h.h) * Math.cos(TILT));
+    this.frameBench(resized);
+    const sig = this.layout.W.toFixed(2);
+    if (this.built === sig) return;
+    this.built = sig;
+    if (fresh) return;
+    this.buildBench();
+    if (this.view) {
+      this.key = '';
+      this.update(this.view);
+    }
+  }
+  /** Trova la distanza a cui il banco riempie lo spazio libero e ci porta la camera. */
+  private frameBench(jump: boolean) {
+    const vw = innerWidth, vh = innerHeight, h = this.hole, { W, H } = this.layout;
     const corners = [[-W / 2, -H / 2, 0], [W / 2, -H / 2, 0], [-W / 2, H / 2, 0], [W / 2, H / 2, 0]].map(([x, y, z]) => new THREE.Vector3(x, y, z));
+    this.camera.aspect = vw / vh;
     this.camera.clearViewOffset();
     const measure = (d: number) => {
       this.camera.position.set(0, -Math.sin(TILT) * d, Math.cos(TILT) * d);
@@ -187,91 +222,75 @@ export class Stage {
       else hi = d;
     }
     const m = measure(hi);
-    this.camera.setViewOffset(vw, vh, (m.l + m.r) / 2 - (h.x + h.w / 2), (m.t + m.b) / 2 - (h.y + h.h / 2), vw, vh);
-    this.camera.updateProjectionMatrix();
-    if (this.built !== sig) {
-      this.built = sig;
-      this.buildBench();
-      if (this.view) {
-        this.key = '';
-        this.update(this.view);
-      }
-    }
+    const to: Shot = { d: hi, x: (m.l + m.r) / 2 - (h.x + h.w / 2), y: (m.t + m.b) / 2 - (h.y + h.h / 2) };
+    const from = this.shot, same = !!this.aim && Math.abs(this.aim.d - to.d) + Math.abs(this.aim.x - to.x) + Math.abs(this.aim.y - to.y) < 0.02;
+    this.aim = to;
+    if (!from || jump) {
+      this.cam.finish('shot');
+      this.shoot(to);
+    } else if (same) this.shoot(from); // le misure hanno spostato la camera: torna dov'era
+    else this.cam.run(0.3, (k) => this.shoot({ d: from.d + (to.d - from.d) * k, x: from.x + (to.x - from.x) * k, y: from.y + (to.y - from.y) * k }), { key: 'shot', ease: ease.inOut });
+  }
+  private shoot(s: Shot) {
+    this.shot = s;
+    this.camera.position.set(0, -Math.sin(TILT) * s.d, Math.cos(TILT) * s.d);
+    this.camera.lookAt(0, 0, 0);
+    this.camera.setViewOffset(innerWidth, innerHeight, s.x, s.y, innerWidth, innerHeight);
+    this.camera.updateMatrixWorld();
+  }
+  /** Dove si trova un pezzo sullo schermo, in pixel, anche se in quel momento la scatola è aperta. */
+  partAt(id: string) {
+    const p = this.view?.parts.find((p) => p.id === id);
+    if (!p) return null;
+    const q = new THREE.Vector3(...this.layout.part(p), 0.4).project(this.camera);
+    return { x: ((q.x + 1) / 2) * innerWidth, y: ((1 - q.y) / 2) * innerHeight };
   }
 
   private buildBench() {
     const l = this.layout;
     dispose(this.bench);
-    dispose(this.decor);
     this.bench = new THREE.Group();
-    this.decor = new THREE.Group();
-    this.root.add(this.bench, this.decor);
+    this.deck.add(this.bench);
     const w = this.wood;
     w.repeat.set(0.16, 0.16);
     const frame = box(l.W, l.H, 0.6, new THREE.MeshStandardMaterial({ map: w, roughness: 0.6 }), 0, 0, -0.3, 0.22);
-    const bw = l.right - l.left, bh = l.H - 0.5;
+    const bw = l.right - l.left, bh = l.H - 1.12;
     const peg = this.peg;
     peg.repeat.set(bw / 0.62, bh / 0.62);
     const face = mesh(new THREE.PlaneGeometry(bw, bh), new THREE.MeshStandardMaterial({ map: peg, roughness: 0.7 }), l.left + bw / 2, 0, 0.066);
     face.castShadow = false;
     const edge = mat('#0f4a51', { rough: 0.6 });
     this.bench.add(frame, box(bw + 0.16, bh + 0.16, 0.12, edge, l.left + bw / 2, 0, 0, 0.05), face);
-    for (const [x, y] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) this.bench.add(disc(0.13, 0.08, mat(C.brass, { metal: 0.6, rough: 0.3 }), x * (l.W / 2 - 0.32), y * (l.H / 2 - 0.32), 0.02, 18));
+    this.lights = new Lights(this.stars, l.W, l.H, this.cam);
+    this.lights.mark(this.level);
+    this.bench.add(this.lights.group);
+  }
 
-    // attrezzi sparsi sul tavolo
-    this.gears = [];
-    const put = (o: THREE.Object3D, x: number, y: number, v = 0) => {
-      o.position.x = x;
-      o.position.y = y;
-      o.position.z = Math.max(o.position.z, -0.55);
-      this.decor.add(o);
-      if (v) this.gears.push({ g: o, v });
-    };
-    put(gear(1.5, 14, C.brass), -l.W / 2 - 1.9, 2.4, 0.18);
-    put(gear(0.95, 9, '#9fb0b3'), -l.W / 2 - 3.6, 4.15, -0.28);
-    put(gear(1.15, 11, '#b8642f'), l.W / 2 + 1.6, -2.7, 0.22);
-    put(gear(0.8, 8, C.brass), l.W / 2 + 1.75, -0.78, -0.302);
-    const pencil = new THREE.Group();
-    const lead = mesh(new THREE.ConeGeometry(0.17, 0.5, 6), mat('#f3d9b0'), 0, 2.05, 0);
-    const point = mesh(new THREE.ConeGeometry(0.06, 0.18, 6), mat(C.ink), 0, 2.24, 0.0);
-    pencil.add(mesh(new THREE.CylinderGeometry(0.17, 0.17, 3.6, 6), mat(C.on, { rough: 0.45 })), lead, point, mesh(new THREE.CylinderGeometry(0.175, 0.175, 0.35, 12), mat(C.pink), 0, -1.95, 0));
-    pencil.rotation.z = 0.5;
-    pencil.position.z = -0.42;
-    put(pencil, -l.W / 2 - 2, -2.2);
-    const driver = new THREE.Group();
-    driver.add(mesh(new THREE.CapsuleGeometry(0.28, 1.1, 6, 16), mat(C.coral, { rough: 0.35 }), 0, 1.3, 0), mesh(new THREE.CylinderGeometry(0.08, 0.08, 2.2, 12), mat('#aebbbd', { metal: 0.8, rough: 0.25 }), 0, -0.4, 0));
-    driver.rotation.z = -0.35;
-    driver.position.z = -0.34;
-    put(driver, l.W / 2 + 1.7, 2.7);
-    for (let i = 0; i < 9; i++) {
-      const a = i * 2.4;
-      const s = disc(0.14, 0.12, mat(i % 2 ? C.brass : '#aebbbd', { metal: 0.7, rough: 0.3 }), 0, 0, -0.55, 6);
-      put(s, (i % 2 ? 1 : -1) * (l.W / 2 + 0.7 + (i % 3) * 0.5), Math.sin(a) * 3.8);
-    }
-    for (let i = 0; i < 9; i++) put(disc(0.12, 0.1, mat(i % 3 ? '#aebbbd' : C.brass, { metal: 0.7, rough: 0.3 }), 0, 0, -0.56, 6), -l.W / 2 + 1 + i * 1.7, -(l.H / 2 + 0.75 + ((i * 7) % 5) * 0.22));
+  /** Le stelle prese diventano lucine accese. */
+  progress(stars: boolean[][], level: number) {
+    this.stars = stars;
+    this.level = level;
+    this.lights?.set(stars);
+    this.lights?.mark(level);
   }
 
   // ---------- disegno dello stato ----------
   update(v: View) {
     const fresh = v.key !== this.key;
     this.stale = true;
-    const prev = this.view;
     this.view = v;
     this.layout.view = v;
     if (this.hole.w < 40 || !this.built) return;
-    if (fresh) {
-      this.key = v.key;
-      this.wipe();
-    }
-    const l = this.layout, instant = fresh;
+    const instant = fresh && this.change(v.key);
+    const l = this.layout;
 
     v.levers.forEach((s, i) => {
       if (!this.levers[i]) {
         this.levers[i] = new Lever(i, this.tw);
-        this.root.add(this.levers[i].group);
+        this.deck.add(this.levers[i].group);
         const y = l.lever(i)[1];
         this.links[i] = rod(new THREE.Vector3(l.lever(i)[0] + 0.4, y, 0.2), new THREE.Vector3(l.left, y, 0.2), 0.09, signal(0));
-        this.root.add(this.links[i]);
+        this.deck.add(this.links[i]);
       }
       this.levers[i].group.position.set(...l.lever(i), 0);
       this.levers[i].group.scale.setScalar(l.narrow ? 0.98 : 1.08);
@@ -280,27 +299,40 @@ export class Stage {
       this.links[i].material = signal(s.on);
     });
 
+    for (const [id, a] of this.lamps)
+      if (!v.lamps.some((s) => s.id === id)) {
+        dispose(a.holder);
+        dispose(this.lampLinks.get(id)!);
+        this.lamps.delete(id);
+        this.lampLinks.delete(id);
+      }
     for (const s of v.lamps) {
       let a = this.lamps.get(s.id);
       const [x, y] = l.lamp(s.id);
       if (!a) {
         const holder = new THREE.Group();
-        const thing = THINGS[s.kind](this.tw), cover = new Cover(this.tw);
-        const k = (l.narrow ? 0.82 : 1.08) * (s.id === 'L1' ? 0.68 : s.id === 'L2' ? 0.86 : 1);
+        const thing = THINGS[s.kind](this.tw), ask = new Label(1.5, 1.5, 118).text('?', '#ffffff');
+        const k = (l.narrow ? 0.82 : 1.08) * (s.id === 'L1' ? 0.68 : s.id === 'L2' ? 0.86 : s.id === TWIN_LAMP ? 0.62 : 1);
         thing.group.scale.setScalar(k);
-        cover.group.scale.setScalar(k);
+        ask.position.set(0, 0.25 * k, 2);
+        ask.renderOrder = 6;
+        ask.material.depthTest = false;
+        ask.visible = false;
         const name = new Label(2.3, 0.42, 82, 600).text(s.label);
         name.position.set(0, s.id === 'L' ? -1.95 * k : -1.5 * k, 0.1);
-        holder.add(thing.group, cover.group, name);
+        holder.add(thing.group, ask, name);
         holder.position.set(x, y, 0);
-        this.root.add(holder);
-        this.lamps.set(s.id, (a = { thing, cover, holder }));
+        this.deck.add(holder);
+        this.lamps.set(s.id, (a = { thing, ask, holder }));
+        if (!fresh) this.tw.run(0.45, (k) => holder.scale.setScalar(Math.max(0.001, k)), { key: holder, ease: ease.back });
         const link = rod(new THREE.Vector3(l.right, y, 0.2), new THREE.Vector3(x - 0.5, y, 0.2), 0.09, signal(0));
         this.lampLinks.set(s.id, link);
-        this.root.add(link);
+        this.deck.add(link);
       }
       a.thing.set(s.value, v.levers.map((q) => q.on), instant);
-      a.cover.show(s.covered, instant);
+      const ask = a.ask, asks = v.hidden && s.id === 'L';
+      if (asks && !ask.visible) this.tw.run(0.45, (k) => ask.scale.setScalar(Math.max(0.001, k)), { key: ask, ease: ease.back });
+      ask.visible = asks;
       this.lampLinks.get(s.id)!.material = signal(s.value);
     }
 
@@ -308,7 +340,7 @@ export class Stage {
     const bridging = v.scene === 'bridges';
     if (bridging && !this.bridges) {
       const b = (this.bridges = new Bridges(v.gate!, l, this.tw, v.levers.map((q) => q.on)));
-      this.root.add(b.group);
+      this.deck.add(b.group);
       if (!instant) this.tw.run(0.4, (k) => b.group.scale.setScalar(0.4 + 0.6 * k), { key: b.group, ease: ease.back });
     }
     if (!bridging && this.bridges) {
@@ -316,13 +348,13 @@ export class Stage {
       this.bridges = null;
       this.tw.run(0.3, (k) => b.group.scale.setScalar(Math.max(0.001, 1 - k)), { key: b.group, end: () => dispose(b.group) });
     }
-    this.bridges?.set(v.levers.map((q) => q.on), instant);
+    this.bridges?.set(v.levers.map((q) => q.on), v.hidden, instant);
 
     const parts = bridging ? [] : v.parts;
     for (const [id, a] of this.parts)
       if (!parts.some((p) => p.id === id)) {
         this.parts.delete(id);
-        this.tw.run(0.22, (k) => a.group.scale.setScalar(Math.max(0.001, (1 - k) * l.partScale)), { end: () => dispose(a.group) });
+        this.tw.run(0.22, (k) => a.group.scale.setScalar(Math.max(0.001, (1 - k) * l.scaleOf(id))), { end: () => dispose(a.group) });
       }
     for (const p of parts) {
       let a = this.parts.get(p.id);
@@ -330,9 +362,9 @@ export class Stage {
       if (!a) {
         a = new PartActor(this.tw);
         this.parts.set(p.id, a);
-        this.root.add(a.group);
+        this.deck.add(a.group);
       }
-      a.set(p, l, instant || (born && !!prev && prev.key !== v.key));
+      a.set(p, l, instant);
       if (born) a.move(l.part(p), 0, true);
     }
     this.drawPins();
@@ -341,16 +373,53 @@ export class Stage {
 
     if (v.plates) {
       if (!this.plates.length) {
-        this.plates = [new Plate('leve su', l.LW * 0.8, this.tw), new Plate(l.narrow ? 'dice' : 'la macchina dice', l.RW * 0.84, this.tw)];
-        const y = l.fromTop(0.86);
-        this.plates[0].group.position.set(l.left - l.LW / 2, y, 0);
-        this.plates[1].group.position.set(l.right + l.RW / 2, y, 0);
-        this.root.add(...this.plates.map((p) => p.group));
+        this.plates = [new Plate('leve su', l.LW * 0.72, this.tw), new Plate(l.narrow ? 'dice' : 'la macchina dice', l.RW * 0.74, this.tw)];
+        const y = l.fromTop(0.85); // senza coprire le lucine
+        this.plates[0].group.position.set(l.left - l.LW / 2 + 0.14, y, 0);
+        this.plates[1].group.position.set(l.right + l.RW / 2 - 0.13, y, 0);
+        this.deck.add(...this.plates.map((p) => p.group));
+        if (!instant) for (const p of this.plates) this.tw.run(0.45, (k) => p.group.scale.setScalar(Math.max(0.001, k)), { key: p.group, ease: ease.back });
       }
       this.plates[0].set(v.plates.up, false, instant);
       this.plates[1].set(v.plates.says, v.plates.says !== null && v.plates.says !== v.plates.up, instant);
     }
     this.placeCross();
+  }
+
+  /**
+   * Arriva un altro banco. Se è solo la prossima prova dello stesso livello i pezzi cadono sul banco che c'è già.
+   * Altrimenti il vecchio banco scorre via e il nuovo prende il suo posto. Dice se disegnare tutto già al suo posto.
+   */
+  private change(key: string) {
+    const was = this.key;
+    this.key = key;
+    if (!was) {
+      this.wipe();
+      return true;
+    }
+    this.hole = this.ev.hole() ?? this.hole;
+    const bench = (k: string) => k.split('/').slice(0, 2).join('/');
+    if (bench(was) === bench(key)) {
+      this.wipe();
+      this.fit();
+      return false;
+    }
+    this.cam.finish('slide');
+    const old = this.deck, dir = key === 'demo' ? -1 : 1;
+    this.deck = new THREE.Group();
+    this.root.add(this.deck);
+    this.bench = new THREE.Group();
+    this.deck.add(this.temp.group, this.cross, this.current);
+    this.forget();
+    this.fit(true);
+    this.buildBench();
+    const next = this.deck, far = (innerWidth * this.layout.W) / this.hole.w;
+    this.cam.run(0.62, (k) => {
+      const up = Math.sin(Math.PI * k) * 1.6;
+      old.position.set(-dir * far * k, 0, up);
+      next.position.set(dir * far * (1 - k), 0, up);
+    }, { key: 'slide', ease: ease.inOut, end: () => dispose(old) });
+    return true;
   }
 
   private wipe() {
@@ -366,12 +435,16 @@ export class Stage {
     for (const p of this.plates) dispose(p.group);
     if (this.bridges) dispose(this.bridges.group);
     // eventuali gruppi rimasti a metà animazione
-    for (const c of [...this.root.children]) if (![this.decor, this.bench, this.temp.group, this.cross, this.current, this.confetti?.mesh].includes(c as never)) dispose(c);
+    for (const c of [...this.deck.children]) if (![this.bench, this.temp.group, this.cross, this.current].includes(c as never)) dispose(c);
+    this.forget();
+  }
+  /** Lascia andare gli oggetti del banco senza cancellarli. */
+  private forget() {
+    this.drag = null;
     this.levers = [];
     this.links = [];
     this.plates = [];
-    this.lamps.clear();
-    this.lampLinks.clear();
+    for (const m of [this.parts, this.pins, this.wires, this.beads, this.lamps, this.lampLinks]) m.clear();
     this.bridges = null;
     this.temp.group.visible = false;
     if (this.ghost) dispose(this.ghost);
@@ -407,7 +480,7 @@ export class Stage {
       let p = this.pins.get(id);
       if (!p) {
         this.pins.set(id, (p = new Pin()));
-        this.root.add(p.group);
+        this.deck.add(p.group);
       }
       const hot = v.editable && !!from && (id === from || isOutput(id) !== isOutput(from));
       p.set(this.pinAt(id), this.valueAt(id), v.digits, hot, v.badges[id], id.endsWith(':0'));
@@ -420,14 +493,16 @@ export class Stage {
     const id = (w: { from: string; to: string }) => w.from + '>' + w.to;
     for (const [k, a] of this.wires)
       if (!list.some((w) => id(w) === k)) {
-        dispose(a.group);
         this.wires.delete(k);
+        // il filo staccato cade e sparisce sotto il pannello
+        if (a.group.visible && v.scene === 'bench') this.tw.run(0.3, (k) => a.group.position.set(0, -1.4 * k * k, -1.1 * k), { ease: ease.inOut, end: () => dispose(a.group) });
+        else dispose(a.group);
       }
     for (const w of list) {
       let a = this.wires.get(id(w));
       if (!a) {
         this.wires.set(id(w), (a = new WireActor(this.tw)));
-        this.root.add(a.group);
+        this.deck.add(a.group);
       }
       a.shape(this.pinAt(w.from), this.pinAt(w.to), this.lift(w.from), this.lift(w.to));
       a.set(w.value, w.travel, w.selected);
@@ -453,7 +528,7 @@ export class Stage {
       let b = this.beads.get(p.id);
       if (!b) {
         this.beads.set(p.id, (b = new Bead(p.letter)));
-        this.root.add(b.group);
+        this.deck.add(b.group);
       }
       b.set(this.beadPoint(p.id), p.value, p.on);
     }
@@ -493,7 +568,7 @@ export class Stage {
     }
     return best;
   }
-  private pick(e: PointerEvent): { kind: 'cross' | 'probe' | 'pin' | 'lever' | 'part' | 'wire' | 'none'; id: string } {
+  private pick(e: PointerEvent): { kind: 'cross' | 'probe' | 'pin' | 'lever' | 'part' | 'wire' | 'touch' | 'none'; id: string } {
     const v = this.view, l = this.layout, p = this.at(e);
     const none = { kind: 'none' as const, id: '' };
     if (!v) return none;
@@ -511,6 +586,8 @@ export class Stage {
     }
     const b = this.bridges?.hit(p) ?? -1;
     if (b >= 0) return { kind: 'lever', id: String(b) };
+    const hit = (w: WireActor) => w.distance(this.at(e, 0.8)) < 0.32 || w.distance(p) < 0.24;
+    if (v.scene === 'bench' && v.touch) for (const [k, w] of this.wires) if (k[0] === 'p' && hit(w)) return { kind: 'touch', id: k.split('>')[0] };
     if (v.scene === 'bench' && v.editable) {
       const s = l.partScale;
       if (v.free)
@@ -518,14 +595,16 @@ export class Stage {
           const [x, y] = l.part(q);
           if (Math.abs(p[0] - x) < 0.95 * s && Math.abs(p[1] - y) < 0.78 * s) return { kind: 'part', id: q.id };
         }
-      for (const [k, w] of this.wires) if (w.distance(this.at(e, 0.8)) < 0.32 || w.distance(p) < 0.24) return { kind: 'wire', id: 'w' + k.split('>')[1] };
+      for (const [k, w] of this.wires) if (hit(w)) return { kind: 'wire', id: 'w' + k.split('>')[1] };
     }
     return none;
   }
 
   private down = (e: PointerEvent) => {
     if (e.button || this.drag || !this.view) return;
+    this.cam.finish('slide'); // chi ha fretta non aspetta il banco
     const h = this.pick(e), p = this.at(e);
+    if (h.kind === 'touch') return this.ev.touch(h.id);
     if (h.kind === 'cross') return this.ev.removeSelected();
     if (h.kind === 'probe') return this.ev.probe(h.id);
     if (h.kind === 'lever') return this.ev.flip(Number(h.id));
@@ -542,6 +621,7 @@ export class Stage {
   /** Inizio del trascinamento di un pezzo dalla cassetta (che è HTML). Risolve true se è stato trascinato davvero. */
   dragFromTray(type: Gate, e: PointerEvent) {
     if (this.drag) return;
+    this.cam.finish('slide');
     this.drag = { kind: 'tray', type, p: this.at(e, 1), start: [e.clientX, e.clientY], moved: false };
     const move = (q: PointerEvent) => this.move(q);
     const end = (q: PointerEvent) => {
@@ -594,7 +674,7 @@ export class Stage {
       if (!this.ghost) {
         this.ghost = gateBody(d.type);
         this.ghost.scale.setScalar(this.layout.partScale);
-        this.root.add(this.ghost);
+        this.deck.add(this.ghost);
       }
       this.ghost.position.set(d.p[0], d.p[1], 1);
     }
@@ -632,24 +712,28 @@ export class Stage {
   }
 
   // ---------- festa ----------
-  celebrate() {
-    this.boost = 1;
+  /** Quattro misure: qualche scintilla dalla lampada, poi sempre più coriandoli. */
+  celebrate(size: Party) {
+    const small = size === 'small', n = { small: 22, round: 56, level: 130, chapter: 300 }[size];
+    this.boost = { small: 0.25, round: 0.5, level: 1, chapter: 1.6 }[size];
     if (this.calm) return;
     if (this.confetti) dispose(this.confetti.mesh);
-    const n = 130, colors = [C.on, C.coral, C.sky, C.pink, C.leverA, C.leverB];
+    const colors = [C.on, C.coral, C.sky, C.pink, C.leverA, C.leverB];
     const m = new THREE.InstancedMesh(new THREE.BoxGeometry(0.2, 0.12, 0.02), new THREE.MeshStandardMaterial({ roughness: 0.5 }), n);
     m.frustumCulled = false;
+    const lamp = this.layout.lamp(this.view?.lamps[0]?.id ?? 'L'), rnd = Math.random;
     const p = Array.from({ length: n }, (_, i) => {
-      m.setColorAt(i, new THREE.Color(colors[i % colors.length]));
-      const side = i % 2 ? 1 : -1;
+      m.setColorAt(i, new THREE.Color(small ? C.on : colors[i % colors.length]));
+      const side = i % 2 ? 1 : -1, turn = (i / n) * Math.PI * 2;
       return {
-        x: new THREE.Vector3(side * this.layout.W * 0.42, -this.layout.H * 0.35, 0.8),
-        v: new THREE.Vector3(-side * (2 + Math.random() * 7), 5 + Math.random() * 7, 4 + Math.random() * 6),
-        r: new THREE.Euler(Math.random() * 6, Math.random() * 6, Math.random() * 6), s: 0.7 + Math.random() * 0.8,
+        x: small ? new THREE.Vector3(lamp[0], lamp[1], 1.4) : new THREE.Vector3(side * this.layout.W * 0.42, -this.layout.H * 0.35, 0.8),
+        v: small ? new THREE.Vector3(Math.cos(turn) * (2.5 + rnd() * 2), Math.sin(turn) * (2.5 + rnd() * 2), 2 + rnd() * 2.5) : new THREE.Vector3(-side * (2 + rnd() * 7), 5 + rnd() * 7, 4 + rnd() * 6),
+        r: new THREE.Euler(rnd() * 6, rnd() * 6, rnd() * 6), s: small ? 0.8 + rnd() * 0.5 : 0.7 + rnd() * 0.8,
+        wait: size === 'chapter' ? Math.floor(i / 100) * 0.7 : 0, // tre lanci
       };
     });
     this.root.add(m);
-    this.confetti = { mesh: m, p, t: 0 };
+    this.confetti = { mesh: m, p, t: 0, life: { small: 1.3, round: 2.8, level: 3.6, chapter: 5 }[size] };
   }
 
   private loop = (now: number) => {
@@ -658,15 +742,16 @@ export class Stage {
     this.last = now;
     this.time += dt;
     this.tw.tick(dt);
+    this.cam.tick(dt);
     this.boost = Math.max(0, this.boost - dt * 0.4);
-    if (!this.calm) for (const g of this.gears) g.g.rotation.z += g.v * dt * (1 + this.boost * 9);
+    if (!this.calm && this.boost) this.lights?.chase(this.time, this.boost);
     for (const a of this.lamps.values()) a.thing.tick?.(dt, this.time);
     for (const b of this.beads.values()) b.tick(this.time, this.calm);
-    if (!this.calm) this.bridges?.tick(dt);
+    if (!this.calm) this.bridges?.tick(this.time);
     this.runCurrent();
     if (this.confetti) this.runConfetti(dt);
     // le ombre si ridisegnano a ogni fotogramma solo quando si muove qualcosa
-    const moving = this.tw.busy || !!this.drag || !!this.confetti;
+    const moving = this.tw.busy || this.cam.busy || !!this.drag || !!this.confetti;
     if (this.stale || (moving && this.weak < 2) || ++this.tick % (this.weak ? 8 : 3) === 0) this.renderer.shadowMap.needsUpdate = true;
     this.stale = false;
     this.adapt(dt);
@@ -702,6 +787,7 @@ export class Stage {
     const c = this.confetti!, m = new THREE.Matrix4(), q = new THREE.Quaternion();
     c.t += dt;
     c.p.forEach((p, i) => {
+      if (c.t < p.wait) return void c.mesh.setMatrixAt(i, m.makeScale(0, 0, 0));
       if (p.x.z > 0.12) {
         p.v.z -= 11 * dt;
         p.v.multiplyScalar(1 - 1.1 * dt);
@@ -709,11 +795,11 @@ export class Stage {
         p.r.x += dt * 7;
         p.r.y += dt * 5;
       } else p.x.z = 0.12;
-      const s = p.s * Math.max(0, Math.min(1, 3.6 - c.t));
+      const s = p.s * Math.max(0, Math.min(1, c.life - c.t));
       c.mesh.setMatrixAt(i, m.compose(p.x, q.setFromEuler(p.r), tmp.setScalar(Math.max(0.001, s))));
     });
     c.mesh.instanceMatrix.needsUpdate = true;
-    if (c.t > 3.7) {
+    if (c.t > c.life + 0.1) {
       dispose(c.mesh);
       c.mesh.removeFromParent();
       this.confetti = null;

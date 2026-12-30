@@ -1,5 +1,5 @@
 import { isLamp, partOf } from '../game/circuit';
-import type { View } from '../game/view';
+import { TWIN, TWIN_LAMP, type View } from '../game/view';
 
 export type XY = [number, number];
 export const BENCH_H = 8.4;
@@ -27,8 +27,12 @@ export class Layout {
 
   get partScale() {
     if (this.view.free) return this.narrow ? 0.8 : 0.92;
-    if (this.view.parts.length === 1) return this.narrow ? 1.2 : 1.4;
+    if (this.view.parts.filter((p) => p.id !== TWIN).length === 1) return this.narrow ? 1.2 : 1.4;
     return this.narrow ? 0.86 : 1.04;
+  }
+  /** Il pezzo di confronto è più piccolo degli altri: deve stare tra la macchina e il bordo. */
+  scaleOf(id: string) {
+    return id === TWIN ? (this.narrow ? 0.8 : 0.92) : this.partScale;
   }
   /** Distanza dei pezzi dal bordo del pannello: sui banchi già montati gli spazi tra i morsetti sono tutti uguali. */
   private get margin() {
@@ -41,7 +45,7 @@ export class Layout {
     return [this.left - this.LW * 0.52, this.fromTop(f)];
   }
   lamp(id: string): XY {
-    return [this.W / 2 - this.RW * 0.48, this.fromTop(id === 'L1' ? 0.17 : id === 'L2' ? 0.5 : 0.47)];
+    return [this.W / 2 - this.RW * 0.48, this.fromTop(id === 'L1' ? 0.17 : id === 'L2' ? 0.5 : id === TWIN_LAMP ? 0.875 : 0.47)];
   }
   part(p: { x: number; y: number }): XY {
     const m = this.margin;
@@ -66,7 +70,7 @@ export class Layout {
     const p = this.view.parts.find((p) => p.id === partOf(t));
     if (!p) return [0, 0];
     const [x, y] = at ?? this.part(p);
-    const s = this.partScale;
+    const s = this.scaleOf(p.id);
     const n = t.split(':')[1];
     if (n === undefined) return [x + PIN_X * s, y];
     return [x - PIN_X * s, y + (this.inputs(p) === 1 && n === '0' ? 0 : (n === '0' ? 1 : -1) * PIN_Y * s)];

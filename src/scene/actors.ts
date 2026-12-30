@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import type { Bit, Gate } from '../game/circuit';
 import type { View } from '../game/view';
-import { C, GATE_COLOR, Label, Tweens, ball, box, disc, ease, gateBody, mat, mesh, rod, signal, waterTexture } from './kit';
+import { C, GATE_COLOR, Label, Tweens, ball, box, disc, ease, gateBody, glowTexture, mat, mesh, rod, signal } from './kit';
 import type { Layout, XY } from './layout';
 
 const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
@@ -86,7 +86,7 @@ export class PartActor {
     this.group.add(this.halo);
   }
   set(p: View['parts'][number], l: Layout, instant: boolean) {
-    const s = l.partScale;
+    const s = l.scaleOf(p.id);
     const kind = p.type ?? (p.box ? 'box' : 'slot');
     if (kind !== this.kind) {
       const first = !this.kind;
@@ -298,41 +298,48 @@ class Road implements Flow {
   }
 }
 
+/** Una piastra colorata che scavalca il vuoto tra due morsetti: giù la corrente passa, su si ferma. */
 class Drawbridge {
   group = new THREE.Group();
   private hinge = new THREE.Group();
   private glow: THREE.Mesh;
+  private spark: THREE.Mesh;
   private angle: number;
-  static HALF = 0.78;
-  constructor(n: number, x: number, y: number, inverted: boolean, private tw: Tweens, closed: boolean) {
-    const w = Drawbridge.HALF, stone = mat('#d9cdb8', { rough: 0.8 }), stone2 = mat('#a99a80', { rough: 0.85 });
+  /** w: dal centro a ciascun morsetto */
+  constructor(n: number, x: number, y: number, w: number, inverted: boolean, private tw: Tweens, closed: boolean) {
+    const brass = mat(C.brass, { metal: 0.55, rough: 0.3 });
     this.group.position.set(x, y, 0);
-    for (const s of [-1, 1]) {
-      this.group.add(box(0.36, 1.15, 0.34, stone2, s * (w + 0.06), 0, 0.17, 0.06));
-      for (const t of [-1, 1]) this.group.add(box(0.36, 0.3, 0.62, stone, s * (w + 0.06), t * 0.5, 0.31, 0.06));
-    }
-    this.hinge.position.set(-w + 0.02, 0, 0.42);
-    const c = LEVER_COLORS[n];
-    for (let i = 0; i < 4; i++) this.hinge.add(box(0.36, 0.66, 0.13, mat(c, { rough: 0.55 }), 0.2 + i * 0.385, 0, 0, 0.04));
-    for (const t of [-1, 1]) this.hinge.add(box(1.52, 0.09, 0.2, mat(C.woodDark, { rough: 0.7 }), 0.76, t * 0.35, 0.02, 0.03));
-    const l = new Label(0.5, 0.5, 112).text('AB'[n]);
-    l.position.set(0.8, -0.02, 0.17);
-    this.glow = box(1.5, 0.12, 0.05, mat(C.on, { glow: 0.6 }), 0.76, 0.22, 0.09, 0.02);
+    this.group.add(box(w * 2 + 0.72, 1.24, 0.1, mat('#0f4a51', { rough: 0.6 }), 0, 0, 0.08, 0.05), box(w * 2 - 0.52, 1, 0.02, mat('#041b1e', { rough: 0.9 }), 0, 0, 0.135, 0.01));
+    for (const s of [-1, 1]) this.group.add(disc(0.27, 0.5, brass, s * w, 0, 0.3));
+    this.hinge.position.set(-w, 0, 0.66);
+    const long = w * 2 + 0.36;
+    this.hinge.add(box(long, 0.78, 0.16, mat(LEVER_COLORS[n], { rough: 0.35 }), w, 0, 0.04, 0.08));
+    const l = new Label(0.56, 0.56, 112).text('AB'[n]);
+    l.position.set(w, -0.08, 0.13);
+    this.glow = box(long - 0.3, 0.12, 0.05, mat(C.on, { glow: 0.6 }), w, 0.27, 0.12, 0.02);
     this.glow.castShadow = false;
     this.hinge.add(l, this.glow);
     this.group.add(this.hinge);
-    if (inverted) this.group.add(ball(0.24, mat('#ffffff', { rough: 0.2 }), -w - 0.06, 0, 0.62));
+    if (inverted) this.group.add(ball(0.26, mat('#ffffff', { rough: 0.2 }), -w, 0, 0.8));
+    // la corrente è arrivata fin qui e non può andare avanti
+    this.spark = mesh(new THREE.TorusGeometry(0.36, 0.055, 10, 36), mat(C.on, { glow: 0.7 }), -w, 0, 0.6);
+    this.spark.castShadow = false;
+    this.group.add(this.spark);
     this.angle = closed ? 0 : -1.05;
     this.hinge.rotation.y = this.angle;
-    this.glow.visible = false;
+    this.glow.visible = this.spark.visible = false;
   }
   set(closed: boolean, live: boolean, instant: boolean) {
     const from = this.angle, to = closed ? 0 : -1.05;
     this.glow.visible = closed && live;
+    this.spark.visible = !closed && live;
     if (from === to) return;
     this.angle = to;
     if (instant) this.hinge.rotation.y = to;
     else this.tw.run(closed ? 0.42 : 0.36, (k) => (this.hinge.rotation.y = from + (to - from) * k), { key: this, ease: closed ? ease.bounce : ease.back });
+  }
+  tick(t: number) {
+    this.spark.scale.setScalar(1.06 + Math.sin(t * 5) * 0.12);
   }
 }
 
@@ -341,34 +348,23 @@ export class Bridges {
   private roads: Road[] = [];
   private bridges: Drawbridge[] = [];
   private spots: XY[] = [];
-  private water: THREE.Texture;
   private inverted: boolean;
   constructor(private gate: Gate | 'FILO', l: Layout, tw: Tweens, levers: Bit[]) {
     this.inverted = gate === 'NOT' || gate === 'NAND';
-    const y = l.lamp('L')[1], z = 0.42, x0 = l.left + 0.95, x1 = l.right, w = x1 - x0, g = Drawbridge.HALF;
-    this.water = waterTexture();
-    const river = (x: number) => {
-      const t = this.water;
-      t.repeat.set(1, 3);
-      const r = mesh(new THREE.PlaneGeometry(g * 1.75, l.H - 0.5), new THREE.MeshStandardMaterial({ map: t, roughness: 0.25 }), x, 0, 0.075);
-      r.castShadow = false;
-      this.group.add(r);
-    };
+    const y = l.lamp('L')[1], z = 0.42, x0 = l.left + 0.95, x1 = l.right, w = x1 - x0, g = gate === 'AND' ? Math.min(0.74, w * 0.13) : 0.74;
     const road = (...p: XY[]) => {
       const r = new Road(p.map(([a, b]) => V(a, b, z)));
       this.roads.push(r);
       this.group.add(r.group);
     };
     const bridge = (n: number, x: number, by: number) => {
-      const b = new Drawbridge(n, x, by, this.inverted, tw, this.closed(levers[n]));
+      const b = new Drawbridge(n, x, by, g, this.inverted, tw, this.closed(levers[n]));
       this.bridges.push(b);
       this.spots.push([x, by]);
       this.group.add(b.group);
     };
     if (gate === 'AND') {
-      const a = x0 + w * 0.3, b = x0 + w * 0.73;
-      river(a);
-      river(b);
+      const a = x0 + w * 0.28, b = x0 + w * 0.76;
       road([x0, y], [a - g, y]);
       road([a + g, y], [b - g, y]);
       road([b + g, y], [x1, y]);
@@ -376,7 +372,6 @@ export class Bridges {
       bridge(1, b, y);
     } else if (gate === 'OR' || gate === 'NAND') {
       const s = x0 + 0.25, j = x1 - 0.5, m = (s + j) / 2, up = l.lever(0)[1], dn = l.lever(1)[1];
-      river(m);
       road([x0, y], [s, y]);
       road([s, y], [s, up], [m - g, up]);
       road([s, y], [s, dn], [m - g, dn]);
@@ -387,13 +382,12 @@ export class Bridges {
       bridge(1, m, dn);
     } else {
       const m = x0 + w * 0.52;
-      river(m);
       road([x0, y], [m - g, y]);
       road([m + g, y], [x1, y]);
       bridge(0, m, y);
     }
     const bat = new THREE.Group();
-    bat.position.set(l.left + 0.72, y, 0.45);
+    bat.position.set(l.left + 0.52, y, 0.45);
     const body = mesh(new THREE.CylinderGeometry(0.42, 0.42, 1.15, 28), mat(C.ink, { rough: 0.35 }), 0, -0.18, 0);
     const top = mesh(new THREE.CylinderGeometry(0.425, 0.425, 0.42, 28), mat(C.on, { rough: 0.35 }), 0, 0.6, 0);
     const tip = mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.16, 20), mat(C.brass, { metal: 0.6, rough: 0.3 }), 0, 0.88, 0);
@@ -407,9 +401,10 @@ export class Bridges {
   private closed(lever: Bit) {
     return this.inverted ? !lever : !!lever;
   }
-  set(levers: Bit[], instant: boolean) {
+  set(levers: Bit[], hidden: boolean, instant: boolean) {
     const a = this.closed(levers[0]), b = levers.length > 1 && this.closed(levers[1]);
     const lit = this.gate === 'AND' ? [true, a, a && b] : this.gate === 'OR' || this.gate === 'NAND' ? [true, true, true, a, b, a || b] : [true, a];
+    if (hidden) lit[lit.length - 1] = false;
     this.roads.forEach((r, i) => r.set(lit[i]));
     this.bridges[0].set(a, true, instant);
     this.bridges[1]?.set(b, this.gate === 'AND' ? a : true, instant);
@@ -420,8 +415,8 @@ export class Bridges {
   hit([x, y]: XY) {
     return this.spots.findIndex(([a, b]) => Math.abs(x - a) < 1.15 && Math.abs(y - b) < 1.05);
   }
-  tick(dt: number) {
-    this.water.offset.y += dt * 0.09;
+  tick(t: number) {
+    for (const b of this.bridges) b.tick(t);
   }
 }
 
@@ -452,22 +447,86 @@ export class Plate {
   }
 }
 
-export function gear(r: number, teeth: number, color: string) {
-  const s = new THREE.Shape();
-  for (let i = 0; i < teeth; i++)
-    for (const [k, q] of [[0, r * 0.84], [0.22, r * 0.84], [0.32, r], [0.68, r], [0.78, r * 0.84]] as const) {
-      const a = ((i + k) / teeth) * Math.PI * 2;
-      if (!i && !k) s.moveTo(Math.cos(a) * q, Math.sin(a) * q);
-      else s.lineTo(Math.cos(a) * q, Math.sin(a) * q);
-    }
-  s.closePath();
-  for (let i = 0; i < 5; i++) {
-    const a = (i / 5) * Math.PI * 2, h = new THREE.Path();
-    h.absarc(Math.cos(a) * r * 0.5, Math.sin(a) * r * 0.5, r * 0.17, 0, Math.PI * 2, true);
-    s.holes.push(h);
-  }
-  const g = new THREE.Group();
-  g.add(mesh(new THREE.ExtrudeGeometry(s, { depth: 0.22, bevelEnabled: true, bevelSize: 0.04, bevelThickness: 0.04, bevelSegments: 2 }), mat(color, { metal: 0.6, rough: 0.35 })), disc(r * 0.2, 0.5, mat('#8a979b', { metal: 0.7, rough: 0.3 }), 0, 0, 0.15));
-  return g;
-}
 export const gateColor = (g: Gate) => GATE_COLOR[g];
+
+// ---------- le lucine ----------
+const BULB = new THREE.SphereGeometry(0.15, 16, 12); // condivise: dispose() non tocca la forma delle InstancedMesh
+const HALO = new THREE.PlaneGeometry(1.15, 1.15);
+/** Un colore per livello: quello del pezzo che si impara, quando c'è. Il giallo no, è la corrente. */
+const LEVEL_COLORS = [C.leverB, C.coral, C.sky, C.pink, C.coral, C.leverA, C.leverB, C.pink, C.coral, C.sky, C.leverA];
+const COLD = new THREE.MeshStandardMaterial({ roughness: 0.2 }), WARM = new THREE.MeshBasicMaterial({ toneMapped: false });
+let halo: THREE.MeshBasicMaterial | undefined;
+
+/** Una lucina per ogni stella, in fila lungo il bordo del banco. */
+export class Lights {
+  group = new THREE.Group();
+  private spots: { at: XY; level: number }[] = [];
+  private lit: boolean[];
+  private born = new Set<number>();
+  private cold: THREE.InstancedMesh;
+  private warm: THREE.InstancedMesh;
+  private glow: THREE.InstancedMesh;
+  constructor(stars: boolean[][], W: number, H: number, private tw: Tweens) {
+    const inset = 0.28, a = W / 2 - inset, b = H / 2 - inset, r = 0.2, path = new THREE.Path();
+    path.moveTo(-a + r, b).lineTo(a - r, b).absarc(a - r, b - r, r, Math.PI / 2, 0, true).lineTo(a, -b + r).absarc(a - r, -b + r, r, 0, -Math.PI / 2, true);
+    path.lineTo(-a + r, -b).absarc(-a + r, -b + r, r, -Math.PI / 2, -Math.PI, true).lineTo(-a, b - r).absarc(-a + r, b - r, r, Math.PI, Math.PI / 2, true);
+    // tra un livello e l'altro lo spazio è un po' più largo
+    const n = stars.flat().length, GAP = 0.7, total = n + stars.length * GAP;
+    let k = 0;
+    stars.forEach((s, level) => {
+      k += GAP;
+      for (const _ of s) {
+        const p = path.getPointAt(k++ / total);
+        this.spots.push({ at: [p.x, p.y], level });
+      }
+    });
+    const cord = new THREE.CatmullRomCurve3(path.getSpacedPoints(120).slice(1).map((p) => V(p.x, p.y, 0.03)), true);
+    const c = mesh(new THREE.TubeGeometry(cord, 240, 0.035, 6, true), mat('#4a3340', { rough: 0.6 }));
+    c.castShadow = false;
+    halo ??= new THREE.MeshBasicMaterial({ map: glowTexture('255,255,255'), transparent: true, depthWrite: false, toneMapped: false });
+    this.cold = new THREE.InstancedMesh(BULB, COLD, n);
+    this.warm = new THREE.InstancedMesh(BULB, WARM, n);
+    this.glow = new THREE.InstancedMesh(HALO, halo, n);
+    this.cold.castShadow = true;
+    this.group.add(c, this.cold, this.warm, this.glow);
+    this.lit = stars.flat();
+    this.spots.forEach((s, i) => {
+      const color = new THREE.Color(LEVEL_COLORS[s.level]);
+      this.warm.setColorAt(i, color.clone().lerp(new THREE.Color('#fff'), 0.18));
+      this.glow.setColorAt(i, color);
+      this.put(this.cold, i, 1);
+      this.show(i, this.lit[i] ? 1 : 0, 1);
+    });
+  }
+  /** Le lucine del livello in corso si riconoscono anche da spente. */
+  mark(level: number) {
+    const dark = new THREE.Color('#a58a78');
+    this.spots.forEach((s, i) => this.cold.setColorAt(i, s.level === level ? new THREE.Color(LEVEL_COLORS[level]).lerp(new THREE.Color('#7d6066'), 0.6) : dark));
+    this.cold.instanceColor!.needsUpdate = true;
+  }
+  set(stars: boolean[][]) {
+    let wait = 0.35;
+    stars.flat().forEach((on, i) => {
+      if (on === this.lit[i]) return;
+      this.lit[i] = on;
+      if (!on) return this.show(i, 0, 1);
+      this.born.add(i);
+      this.tw.run(0.9, (k) => this.show(i, Math.min(1, k * 2.4), 1 + 3.2 * (1 - k)), { delay: wait, end: () => this.born.delete(i) });
+      wait += 0.25;
+    });
+  }
+  private put(m: THREE.InstancedMesh, i: number, s: number, z = 0.13) {
+    const [x, y] = this.spots[i].at;
+    m.setMatrixAt(i, M.makeScale(s, s, s).setPosition(x, y, z));
+    m.instanceMatrix.needsUpdate = true;
+  }
+  private show(i: number, on: number, wide: number) {
+    this.put(this.warm, i, on * 1.12);
+    this.put(this.glow, i, on * wide, 0.05);
+  }
+  /** Alla festa le luci accese si rincorrono. */
+  chase(t: number, force: number) {
+    this.lit.forEach((on, i) => on && !this.born.has(i) && this.show(i, 1, 1 + force * 0.9 * (1 + Math.sin(t * 9 - i * 0.7))));
+  }
+}
+const M = new THREE.Matrix4();

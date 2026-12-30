@@ -2,7 +2,7 @@
 
 **[Gioca](https://danielefiungo.github.io/gabry-code/)**
 
-Un gioco di logica per bambini curiosi, dai 7 anni in su. Si parte da un ponte levatoio che fa passare la corrente e si arriva a costruire una macchina che fa uno più uno.
+Un gioco di logica per bambini curiosi, dai 7 anni in su. Si parte da un ponte che fa passare la corrente e si arriva a costruire una macchina che fa uno più uno. Ogni stella accende una lucina sul bordo del banco.
 
 Funziona nel browser, su computer, tablet e telefono. Non ha pubblicità, account o server: i progressi restano nel browser di chi gioca.
 
@@ -33,7 +33,10 @@ Serve una sola impostazione, una volta: in **Settings → Pages**, alla voce **S
 | Tocca un filo o un pezzo, poi la × | Lo toglie |
 | Trascina un pezzo dalla cassetta, o toccalo | Lo mette sul banco |
 | Tocca una pallina con la lettera | Aggiunge quel filo al quaderno |
+| Tocca una prova sotto il banco | La macchina la fa davvero, e si vede se la lampada si accende |
+| Tocca un filo di mezzo, quando il gioco lo chiede | Risponde alla domanda |
 | Tasti `A` e `B`, `Ctrl`/`Cmd`+`Z` | Leve, annulla |
+| Tasti `C`, `D`… e `1`–`4` | Palline dei fili, prove da scegliere |
 
 ## Com'è fatto
 
@@ -43,6 +46,6 @@ Serve una sola impostazione, una volta: in **Settings → Pages**, alla voce **S
 - `src/audio`: musica ed effetti, creati dal browser senza file audio. La canzone è scritta nota per nota in `music.ts`.
 - `tests`: giocano tutti i livelli dall'inizio alla fine. Si lanciano con `npm test`.
 
-I testi e i livelli sono in `src/game/levels.ts`: si cambiano senza toccare il resto.
+I testi e i livelli sono in `src/game/levels.ts`: si cambiano senza toccare il resto. Le stelle si salvano per posizione: se cambi l'ordine o il numero di quelle di un livello, aggiungi il passaggio in `src/game/save.ts`, altrimenti chi ha già giocato le perde.
 
 Carattere [Lexend](https://www.lexend.com), licenza SIL Open Font.
