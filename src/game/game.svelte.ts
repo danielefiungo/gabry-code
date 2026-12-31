@@ -173,6 +173,8 @@ export class Game {
   free = $derived(this.level.kind === 'free');
   /** i pezzi si aggiungono, si spostano e si tolgono */
   loose = $derived(this.free || !!this.def?.loose);
+  /** banco con tanti fili: sul telefono si allarga */
+  wide = $derived(this.loose || !!this.def?.wide);
   /** il banco libero parte con una lampada sola; dalla seconda tappa conta */
   counting = $derived(this.free && this.round > 0);
   /** banchi con valori sui morsetti, palline sui fili e passo passo */
@@ -1330,6 +1332,8 @@ export class Game {
       frame: this.def?.inside && !this.opened ? this.def.inside : null,
       free: this.free,
       loose: this.loose,
+      wide: this.wide,
+      hand: !this.busy && !this.slow,
       pending: this.pending,
       plates: this.counting ? { up: this.levers[0] + this.levers[1], says: this.dark ? null : this.result(this.levers) } : null,
     };

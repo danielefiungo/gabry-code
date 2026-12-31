@@ -34,8 +34,8 @@
   const phone = $derived(upright.current || lying.current);
   /** sui telefoni il quaderno è un taccuino piccolo, e si apre in grande solo quando serve: lo spazio è del banco */
   const folded = $derived(slim.current || lying.current);
-  /** sul telefono, dove si costruisce da zero, il banco si prende tutto lo spazio che c'è (vedi `band` in layout.ts) */
-  const wide = $derived(folded && game.loose);
+  /** sul telefono, dove ci sono tanti fili, il banco si prende tutto lo spazio che c'è (vedi `band` in layout.ts) */
+  const wide = $derived(folded && game.wide);
 
   let hole: HTMLDivElement, air: HTMLDivElement;
   /** sul telefono il banco è largo quanto lo schermo: lo spazio che avanza sopra è per le risposte, così non lo coprono */
@@ -186,7 +186,7 @@
   </div>
 {/snippet}
 
-<div class={{ play: true, boxed: game.boxed, wide }} bind:this={root} style:--floor="{floor}px" style:--note="{[148, 168, 196][+(game.columns.length > 5) + +(game.columns.length > 7)]}px">
+<div class={{ play: true, boxed: game.boxed, wide, loose: game.loose }} bind:this={root} style:--floor="{floor}px" style:--note="{[148, 168, 196][+(game.columns.length > 5) + +(game.columns.length > 7)]}px">
   <!-- la scheda di lavoro: che cosa c'è da fare, sempre qui -->
   <section class={{ order: true, done: game.finished }} bind:this={order}>
     <div class="text">
@@ -258,7 +258,7 @@
   {/if}
 
   <!-- non sta tra i pulsanti in basso: con l'indizio e «Ricomincia» sarebbero sei in fila -->
-  {#if wide && game.phase === 'try' && game.parts.length > 1 && game.wires.length}<button class="tidy" disabled={game.busy || !!game.slow || !game.editable} onclick={ontidy}><Icon name="tidy" />Riordina</button>{/if}
+  {#if wide && game.loose && game.phase === 'try' && game.parts.length > 1 && game.wires.length}<button class="tidy" disabled={game.busy || !!game.slow || !game.editable} onclick={ontidy}><Icon name="tidy" />Riordina</button>{/if}
 
   <div class="side">
     {#if !folded || opened}<aside><Notebook {game} {thumbs} /></aside>{/if}
@@ -449,9 +449,9 @@
     .peek.shut { width: 118px; }
     aside { position: absolute; z-index: 6; left: 0; right: 0; top: calc(52px + var(--safe-t)); max-height: calc(var(--floor) - 58px - var(--safe-t)); margin: 0; animation: drop 0.2s ease-out; }
     .box { margin-top: 8px; }
-    .wide .mean { display: none; }
-    .wide .tray button { padding: 4px 3px 7px; }
-    .wide .box { margin-top: 15px; }
+    .wide.loose .mean { display: none; }
+    .wide.loose .tray button { padding: 4px 3px 7px; }
+    .wide.loose .box { margin-top: 15px; }
     .tidy { grid-area: box; align-self: start; justify-self: end; z-index: 3; position: relative; top: -5px; margin-right: 10px; min-height: 34px; }
     .tidy::after { content: ''; position: absolute; inset: -8px -8px -3px; }
   }
@@ -459,7 +459,7 @@
   @media (max-width: 599px) and (min-height: 521px) and (max-height: 699px) {
     .task { font-size: 15px; }
     .box { margin-top: 2px; padding: 6px 6px 9px; border-radius: 12px; }
-    .wide .box { margin-top: 22px; }
+    .wide.loose .box { margin-top: 22px; }
     .tidy { top: -6px; min-height: 32px; }
     h3 { display: none; }
     .tray img { width: 58px; }

@@ -27,10 +27,10 @@ export class Layout {
   shift = new Map<string, XY>();
 
   /**
-   * Sul telefono, dove si costruisce da zero, leve e lampade stanno in una striscia in alto e la zona di lavoro prende tutta la larghezza.
+   * Sul telefono, dove ci sono tanti fili, leve e lampade stanno in una striscia in alto e la zona di lavoro prende tutta la larghezza.
    * I fili delle leve non si stendono: al loro posto c'è una bandierina con la lettera.
    */
-  get band() { return this.phone && !!this.view?.loose; }
+  get band() { return this.phone && !!this.view?.wide; }
 
   resize(aspect: number, phone = false) {
     this.phone = phone;
@@ -60,6 +60,7 @@ export class Layout {
   fromTop(f: number) { return this.H / 2 - f * this.H; }
 
   get partScale(): number {
+    if (this.band && !this.view.loose) return 1; // pochi pezzi, ognuno al suo posto: possono essere grandi
     if (this.band) return [0.84, 0.8, 0.76, 0.72, 0.69, 0.66][Math.max(0, Math.min(5, this.view.parts.length - 4))];
     if (this.view.loose) return (this.narrow ? 0.75 : 0.9) * this.crowd;
     if (this.view.parts.filter((p) => p.id !== TWIN).length === 1) return this.narrow ? 1.2 : 1.4;
@@ -88,7 +89,7 @@ export class Layout {
   private get margins(): [number, number] {
     const w = this.right - this.left, half = PIN_X * this.partScale;
     const both = (l: number, r = l): [number, number] => [half + l, half + r];
-    if (this.band) return both(0.95, 0.55); // a sinistra ci sta la bandierina
+    if (this.band) return both(this.view.loose ? 0.95 : 1.35, 0.55); // a sinistra ci sta la bandierina
     if (this.view.loose) return this.narrow ? both(0.82, 0.5) : both(1.05, 0.8);
     const free = w - 4 * half;
     if (this.fan) return both(Math.min(1.6, (free + 2 * OUT) * 0.66) - OUT, Math.min(1.15, Math.max(0.45, (free + 2 * OUT) * 0.24)) - OUT);
@@ -112,6 +113,7 @@ export class Layout {
   }
   /** La prima e l'ultima fila di pezzi. Nella striscia alta, sopra la prima passano i fili delle lampade. */
   private get rows(): [number, number] {
+    if (this.band && !this.view.loose) return [this.top - 1.2, this.bottom + 1.9]; // in basso c'è posto per i messaggi
     return this.band ? [this.top - 1.35, this.bottom + 0.75] : [this.H / 2 - 1.05, 1.05 - this.H / 2];
   }
   /** Dalla scena alle coordinate 0–1 del banco. */
@@ -174,7 +176,7 @@ export class Layout {
   /** Sul telefono: i pezzi finiti uno sull'altro, perché se n'è aggiunto uno o si è girato lo schermo, e il posto libero più vicino. */
   apart(): Map<string, { x: number; y: number }> {
     const out = new Map<string, { x: number; y: number }>(), s = this.partScale, now = this.homes;
-    if (!this.band) return out;
+    if (!this.band || !this.view.loose) return out;
     this.view.parts.forEach((p, i) => {
       const [x, y] = now[i];
       if (!now.some((o, j) => j < i && Math.abs(o[0] - x) < 2 * s && Math.abs(o[1] - y) < this.near * s)) return;

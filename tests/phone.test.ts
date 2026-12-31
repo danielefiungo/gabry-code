@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { partOf, type Wire } from '../src/game/circuit';
-import { Game, levelIndex } from '../src/game/game.svelte';
+import { Game, LEVELS, levelIndex } from '../src/game/game.svelte';
 import { Layout } from '../src/scene/layout';
 import { tidy } from '../src/scene/tidy';
 
@@ -34,6 +34,10 @@ const settled = (g: Game, aspect: number) => {
     l.view = g.view;
   }
   return { l, n };
+};
+const roundsOf = (i: number) => {
+  const x = LEVELS[i];
+  return x.kind === 'build' ? x.rounds.length : x.kind === 'free' || (x.kind === 'explore' && x.use) ? 2 : 1;
 };
 const crossings = (l: Layout) => [...l.tracks(l.view.wires).values()].reduce((n, t) => n + t.hops.length, 0);
 // un circuito qualunque, che non risolve il livello
@@ -120,6 +124,52 @@ describe('banco libero sul telefono', () => {
     l.resize(1.6, false);
     expect(l.apart().size).toBe(0);
     expect(l.flagged({ from: 'A' })).toBe(false);
+  });
+});
+
+describe('livelli con tanti fili sul telefono', () => {
+  const each = (f: (g: Game, name: string) => void) => {
+    for (const id of ['tuttonand', 'scale', 'guasto']) {
+      const g = new Game(false), at = levelIndex(id);
+      g.start(at, 0);
+      for (let r = 0; r < roundsOf(at); r++) {
+        g.start(at, r);
+        f(g, `${id} ${r}`);
+      }
+    }
+  };
+  it('leve in alto e bandierine, ma i pezzi restano al loro posto', () => each((g, name) => {
+    for (const aspect of PHONES) {
+      const l = phone(g, aspect);
+      expect([name, l.band, l.view.loose, l.apart().size]).toEqual([name, true, false, 0]);
+      expect([name, close(l, 2.4, 1.6)]).toEqual([name, 0]);
+      for (const p of l.view.parts) {
+        const [x, y] = l.part(p), left = l.flag(p.id + ':0')[0] - 0.36 * l.partScale;
+        expect(left).toBeGreaterThan(l.left);
+        expect(x + 1.5 * l.partScale).toBeLessThan(l.right);
+        expect(y + 0.7 * l.partScale).toBeLessThan(l.top);
+        expect(y - 0.7 * l.partScale - l.bottom).toBeGreaterThan(1.4); // sotto ci stanno i messaggi
+      }
+    }
+  }));
+  it('i fili che partono dalle leve sono tutti bandierine, gli altri si stendono', () => each((g, name) => {
+    const l = phone(g, 0.9), flags = l.view.wires.filter((w) => l.flagged(w)), rest = l.view.wires.filter((w) => !l.flagged(w));
+    expect([name, flags.every((w) => w.from === 'A' || w.from === 'B')]).toEqual([name, true]);
+    expect([...l.tracks(l.view.wires).keys()].sort()).toEqual(rest.map((w) => `${w.from}>${w.to}`).sort());
+  }));
+  it('su tablet e computer il banco è quello di sempre', () => each((g) => {
+    const l = new Layout();
+    l.view = g.view;
+    l.resize(1.6, false);
+    expect([l.band, l.view.wires.some((w) => l.flagged(w))]).toEqual([false, false]);
+  }));
+  it('negli altri livelli non cambia niente nemmeno sul telefono', () => {
+    const wide = LEVELS.flatMap((x, i) => {
+      const g = new Game(false);
+      g.start(i, 0);
+      return Array.from({ length: roundsOf(i) }, (_, r) => (g.start(i, r), phone(g, 0.9).band ? x.id : ''));
+    });
+    expect([...new Set(wide)].filter(Boolean)).toEqual(['tuttonand', 'scale', 'guasto', 'inventa', 'somma', 'uguali']);
   });
 });
 

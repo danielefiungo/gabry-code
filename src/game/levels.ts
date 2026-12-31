@@ -58,6 +58,8 @@ export interface Round {
   tray?: Piece[];
   /** banco vuoto: i pezzi si aggiungono, si spostano e si tolgono */
   loose?: boolean;
+  /** tanti fili: sul telefono leve e lampada vanno in alto e il banco è tutto dei pezzi (dove si costruisce da zero succede sempre) */
+  wide?: boolean;
   /** la scatola di cui si sta montando l'interno */
   inside?: Gate;
   /** un pezzo è guasto: quale (dal primo, 0) e su quale valore è rimasto bloccato. Ne esce uno a caso */
@@ -129,8 +131,9 @@ const oneSlot = (levers: 1 | 2): Pick<Round, 'levers' | 'plain' | 'parts' | 'wir
   wires: levers === 1 ? [['A', 'p1:0'], ['p1', 'L']] : [['A', 'p1:0'], ['B', 'p1:1'], ['p1', 'L']],
 });
 
-const STAIRS: Pick<Round, 'levers' | 'leverNames' | 'object' | 'lampName'> = {
+const STAIRS: Pick<Round, 'levers' | 'wide' | 'leverNames' | 'object' | 'lampName'> = {
   levers: 2,
+  wide: true,
   leverNames: [['sotto'], ['sopra']],
   object: 'stairs',
   lampName: 'luce',
@@ -335,13 +338,13 @@ export const LEVELS: Level[] = [
     rounds: [
       {
         intro: 'Con due NAND puoi costruire un AND. Il primo è già collegato alle leve: collega l’altro e prova tutto.',
-        levers: 2, editable: true, star: 0, parts: [['NAND', 0, 0.28], ['NAND', 1, 0.6]], wires: [['A', 'p1:0'], ['B', 'p1:1']], want: 'AND',
+        levers: 2, wide: true, editable: true, star: 0, parts: [['NAND', 0, 0.28], ['NAND', 1, 0.6]], wires: [['A', 'p1:0'], ['B', 'p1:1']], want: 'AND',
         done: 'Funziona! Nel quaderno guarda il filo di mezzo e l’ultima colonna: sono opposti.',
         hint: 'Il primo NAND dà il contrario di quello che vuoi. Nella pagina «Trucchi» c’è un modo per rovesciare un filo.',
       },
       {
         intro: 'Questa è tosta: tre NAND che insieme fanno un OR. Il primo è già collegato alla leva A: collega gli altri e prova tutto.',
-        levers: 2, editable: true, star: 1, parts: [['NAND', 0, 0.1], ['NAND', 0, 0.9], ['NAND', 1, 0.5]], wires: [['A', 'p1:0'], ['A', 'p1:1']], want: 'OR',
+        levers: 2, wide: true, editable: true, star: 1, parts: [['NAND', 0, 0.1], ['NAND', 0, 0.9], ['NAND', 1, 0.5]], wires: [['A', 'p1:0'], ['A', 'p1:1']], want: 'OR',
         done: 'Trucco scoperto! Nel quaderno, i fili C e D sono A e B rovesciati.',
         hint: 'Il NAND si accende quando almeno un ingresso è spento. E se prima rovesci A e B?',
       },
@@ -389,7 +392,7 @@ export const LEVELS: Level[] = [
     rounds: [
       {
         intro: 'Doveva fare come un AND, ma un pezzo è rotto. Muovi le leve finché ne vedi uno che sbaglia, poi toccalo.',
-        levers: 2, star: 0, want: 'AND', parts: [['NAND', 0, 0.28], ['NAND', 1, 0.6]],
+        levers: 2, wide: true, star: 0, want: 'AND', parts: [['NAND', 0, 0.28], ['NAND', 1, 0.6]],
         wires: [['A', 'p1:0'], ['B', 'p1:1'], ['p1', 'p2:0'], ['p1', 'p2:1'], ['p2', 'L']],
         probes: ['p1'], faults: [[0, 0], [0, 1], [1, 0], [1, 1]],
         hint: 'Guarda le cifre di un pezzo alla volta: che cosa riceve, e che cosa fa? Il NAND si spegne solo con due 1.',
@@ -405,7 +408,7 @@ export const LEVELS: Level[] = [
       {
         title: 'Tre NAND, un guasto',
         intro: 'Doveva fare come un OR, ma uno dei tre NAND è rotto. Muovi le leve finché lo vedi sbagliare, poi toccalo.',
-        levers: 2, star: 2, want: 'OR', parts: [['NAND', 0, 0.1], ['NAND', 0, 0.9], ['NAND', 1, 0.5]],
+        levers: 2, wide: true, star: 2, want: 'OR', parts: [['NAND', 0, 0.1], ['NAND', 0, 0.9], ['NAND', 1, 0.5]],
         wires: [['A', 'p1:0'], ['A', 'p1:1'], ['B', 'p2:0'], ['B', 'p2:1'], ['p1', 'p3:0'], ['p2', 'p3:1'], ['p3', 'L']],
         probes: ['p1', 'p2'], faults: [[0, 1], [1, 1], [2, 1], [0, 0], [1, 0]],
         hint: 'I primi due sono travestiti da NOT: devono fare il contrario della loro leva. Se lo fanno sempre, guarda il terzo: si spegne solo con due 1.',

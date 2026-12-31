@@ -42,6 +42,10 @@ export interface View {
   free: boolean;
   /** i pezzi si spostano */
   loose: boolean;
+  /** tanti fili: sul telefono leve e lampade stanno in alto (vedi `band` in scene/layout.ts) */
+  wide: boolean;
+  /** le leve le muove chi gioca, non la prova */
+  hand: boolean;
   pending: string | null;
   plates: { up: number; says: number | null } | null;
 }

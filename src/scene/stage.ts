@@ -430,8 +430,13 @@ export class Stage {
     this.glide(v, was);
     const apart = this.drag ? null : l.apart();
     if (apart?.size) queueMicrotask(() => this.ev.spread(apart)); // prima del prossimo fotogramma
-    // una leva mossa a mano fa rivedere per un momento i suoi fili
-    v.levers.forEach((s, i) => old && l.band && v.editable && old.levers[i]?.on !== s.on && (this.shown = { from: 'AB'[i], till: this.time + GLANCE }));
+    if (l.band && v.hand) {
+      // una leva mossa a mano fa rivedere per un momento i suoi fili
+      v.levers.forEach((s, i) => old && old.levers[i]?.on !== s.on && (this.shown = { from: 'AB'[i], till: this.time + GLANCE }));
+      // dove le bandierine s'incontrano per la prima volta si vede il filo, e poi la bandierina che resta al suo posto
+      if (!v.loose && !old) this.shown = { from: 'AB', till: this.time + 3 * GLANCE };
+      else if (!v.loose) for (const w of v.wires) if (l.flagged(w) && !old!.wires.some((o) => wireId(o) === wireId(w))) this.shown = { from: w.from, till: this.time + GLANCE };
+    }
 
     v.levers.forEach((s, i) => {
       if (!this.levers[i]) {
@@ -705,7 +710,7 @@ export class Stage {
       a.mark(many ? ({ A: C.leverA, B: C.leverB }[w.from] ?? null) : null);
       a.back = w.back;
       a.set(w.value, w.travel, w.selected);
-      a.group.visible = !this.pulled(w) && (!this.layout.flagged(w) || w.selected || w.travel || w.from === v.pending || w.from === this.shown.from);
+      a.group.visible = !this.pulled(w) && (!this.layout.flagged(w) || w.selected || w.travel || w.from === v.pending || this.shown.from.includes(w.from));
     }
     this.drawFlags(list);
   }
@@ -889,8 +894,8 @@ export class Stage {
     if (this.cross.visible && over(this.cross.position, 0.55)) return { kind: 'cross', id: '' };
     const pin = v.editable && v.scene === 'bench' ? this.near(p, reach(e)) : null, far = (q: XY) => Math.hypot(q[0] - p[0], q[1] - p[1]), gap = pin ? far(this.pinAt(pin)) : Infinity;
     for (const [id, b] of this.beads) if (over(b.group.position, 0.58) && (!v.loose || far([b.group.position.x, b.group.position.y]) < gap)) return { kind: 'probe', id };
-    if (v.scene === 'bench' && v.editable && v.loose) {
-      const part = l.grab(p);
+    if (v.scene === 'bench' && v.editable) {
+      const part = v.loose ? l.grab(p) : null;
       if (part) return { kind: 'part', id: part };
       for (const w of v.wires) if (l.flagged(w) && far(l.flag(w.to)) < Math.min(gap, 0.5)) return { kind: 'flag', id: wireId(w) };
     }
