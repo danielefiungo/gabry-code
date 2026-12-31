@@ -498,7 +498,7 @@ export const LEVELS: Level[] = [
     rounds: [
       {
         title: 'Il lampione', levers: 1, star: 0, plain: true, battery: true, want: 'NOT', tray: ['NPN', 'PNP'],
-        intro: 'Si accende quando non c’è il sole. C’è un transistor nuovo, con la pallina bianca: provali tutti e due.',
+        intro: 'Si accende quando non c’è il sole. C’è un transistor nuovo, rosa e con la pallina bianca: provali tutti e due.',
         parts: [[null, 0.5, 0.5]], wires: [['P', 'p1:0'], ['A', 'p1:1'], ['p1', 'L']],
         leverNames: [['c’è il sole']], object: 'lamppost', lampName: 'lampione',
         done: 'Qui la corrente stacca il ponte invece di unirlo. Con un transistor dispettoso hai fatto un NOT!',

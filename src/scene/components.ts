@@ -126,11 +126,12 @@ function led(tw: Tweens, color: string): Body {
 const OPEN = -0.62, PIVOT_X = -0.46, PUSH_X = 0.12;
 /**
  * Un ponte senza manopola. La strada passa in alto; la corrente del comando, in basso, muove uno stantuffo che spinge la lama.
- * In quello dispettoso (pnp) lo stantuffo è già su e la corrente lo tira giù.
+ * In quello dispettoso (pnp) lo stantuffo è già su e la corrente lo tira giù: è rosa come il NOT, l'altro pezzo che fa al contrario,
+ * e la sua pallina bianca sta dentro il corpo, perché sul bordo la coprirebbe il morsetto.
  */
 export function transistor(tw: Tweens, pnp: boolean): Body {
   const group = new THREE.Group(), blade = new THREE.Group(), steel = metal('steel');
-  group.add(box(1.56, 1.56, 0.36, mat(BLACK, { rough: 0.42 }), 0, 0, 0.2, 0.16), box(1.3, 1.02, 0.03, mat('#4b4350', { rough: 0.6 }), 0, 0.14, 0.385, 0.01));
+  group.add(box(1.56, 1.56, 0.36, mat(pnp ? C.pink : BLACK, { rough: 0.42 }), 0, 0, 0.2, 0.16), box(1.3, 1.02, 0.03, mat('#4b4350', { rough: 0.6 }), 0, 0.14, 0.385, 0.01));
   for (const x of [PIVOT_X, -PIVOT_X]) group.add(disc(0.13, 0.12, steel, x, ROAD_Y, 0.45));
   const copper = box(1.04, 0.15, 0.1, metal('copper'), 0.46, 0, 0, 0.04), hot = box(0.98, 0.07, 0.03, signal(1), 0.46, 0, 0.055, 0.01);
   hot.castShadow = false;
@@ -139,10 +140,10 @@ export function transistor(tw: Tweens, pnp: boolean): Body {
   // il comando: entra da sinistra e arriva sotto lo stantuffo
   const track = rod(V(-0.78, -ROAD_Y, 0.41), V(PUSH_X, -ROAD_Y, 0.41), 0.06, signal(0));
   const piston = mesh(new THREE.CylinderGeometry(0.06, 0.06, 1, 14), signal(0)), head = box(0.3, 0.09, 0.14, steel, PUSH_X, 0, 0.47, 0.03);
-  const word = new Label(1.16, 0.25, 104, 600).text('comando', '#ffffff');
-  word.position.set(0.02, -0.63, 0.4);
+  const word = new Label(1.16, 0.25, pnp ? 92 : 104, 600).text('comando', pnp ? C.ink : '#ffffff');
+  word.position.set(pnp ? 0.19 : 0.02, -0.64, 0.4);
   group.add(blade, track, ball(0.06, signal(0), PUSH_X, -ROAD_Y, 0.41), piston, head, word);
-  if (pnp) group.add(ball(0.17, mat('#ffffff', { rough: 0.2 }), -0.86, -ROAD_Y, 0.38));
+  if (pnp) group.add(disc(0.24, 0.06, mat(C.ink, { rough: 0.5 }), -0.52, -ROAD_Y, 0.41), ball(0.2, mat('#ffffff', { rough: 0.2, glow: 0.2 }), -0.52, -ROAD_Y, 0.48));
   // mentre si risponde alle domande il ponte è coperto
   const lid = new THREE.Group(), q = new Label(0.9, 0.9, 118).text('?', C.on);
   q.position.z = 0.09;
