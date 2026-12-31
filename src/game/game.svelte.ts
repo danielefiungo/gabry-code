@@ -65,6 +65,12 @@ const LEVEL_OF: Record<Exclude<Piece, 'FILO'>, string> = {
 const explored = (g: ExploreLevel['gate'], a: Bit, b: Bit): Bit => (g === 'FILO' ? a : isGate(g) ? GATES[g].f(a, b) : ((a & b) as Bit));
 const twoLevers = (g: ExploreLevel['gate']) => g !== 'FILO' && (!isGate(g) || GATES[g].inputs === 2);
 const lit = (v: number) => (v ? 'accesa' : 'spenta');
+/** Gli oggetti con il nome che non vuole «la»: chi riceve la corrente, e dove arriva. */
+const ARTICLES: Record<string, [string, string]> = {
+  antifurto: ['L’', 'all’'], autolavaggio: ['L’', 'all’'], ascensore: ['L’', 'all’'], campanello: ['Il ', 'al '], drago: ['Il ', 'al '],
+};
+const the = (name: string) => (ARTICLES[name]?.[0] ?? 'La ') + name;
+const toThe = (name: string) => (ARTICLES[name]?.[1] ?? 'alla ') + name;
 const same = (a: string, b: Bit[]) => a === rowKey(b);
 /** Il tempo per leggere una frase con calma, a sette anni. */
 export const reading = (s: string) => 900 + s.split(' ').length * 550;
@@ -173,6 +179,8 @@ export class Game {
   free = $derived(this.level.kind === 'free');
   /** i pezzi si aggiungono, si spostano e si tolgono */
   loose = $derived(this.free || !!this.def?.loose);
+  /** più posti da riempire con pezzi diversi: toccandone uno il pezzo torna nella cassetta */
+  private swaps = $derived(this.phase === 'try' && this.parts.filter((p) => p.slot).length > 1 && !this.def?.tray?.some(turns));
   /** banco con tanti fili: sul telefono si allarga */
   wide = $derived(this.loose || !!this.def?.wide);
   /** il banco libero parte con una lampada sola; dalla seconda tappa conta */
@@ -486,8 +494,9 @@ export class Game {
     const [from, to] = isOutput(a) ? [a, b] : [b, a];
     if (this.wires.some((w) => w.from === from && w.to === to)) return void (this.pending = null);
     this.remember();
-    // con i componenti veri due fili possono incontrarsi sullo stesso morsetto
-    this.wires = [...this.wires.filter((w) => this.electric || w.to !== to), { from, to }];
+    // con i componenti veri due fili possono incontrarsi sullo stesso morsetto; agli ingressi delle porte logiche no
+    const meet = this.electric && !isGate(this.parts.find((p) => p.id === partOf(to))?.type);
+    this.wires = [...this.wires.filter((w) => meet || w.to !== to), { from, to }];
     this.emit('connect');
     this.edited();
   }
@@ -549,6 +558,11 @@ export class Game {
     if (this.byHand) return this.flip(1);
     if (this.phase !== 'try') return;
     if (this.def?.faults) return this.accuse(p);
+    if (this.swaps && p.slot && p.type) {
+      p.type = null;
+      this.emit('remove');
+      return this.edited();
+    }
     if (!turns(p.type)) return;
     this.remember();
     p.turned = !p.turned;
@@ -576,7 +590,7 @@ export class Game {
     p.rev = (p.rev ?? 0) + 1;
     this.seen = {};
     for (const r of this.rows) this.seen[rowKey(r)] = this.result(r);
-    if (this.sharp) this.win(3);
+    if (this.sharp && this.level.id === 'guasto') this.win(3);
     this.emit('place');
     this.succeed(`Trovato! Il pezzo ${type} riceve ${gets} e faceva ${does}. Doveva fare ${1 - does}. Ora ce n’è uno nuovo.`);
     this.store();
@@ -869,7 +883,7 @@ export class Game {
     const dead = this.lamps.find((id) => !this.wires.some((w) => w.to === id));
     if (dead) {
       if (!this.parts.length) this.say('bad', 'Il banco è ancora vuoto.', 'Prendi un pezzo dalla cassetta.');
-      else this.say('bad', `Nessun filo arriva ${this.many ? `a «${this.many.find((o) => o.id === dead)!.name}»` : this.counting ? `alla lampada che vale ${dead[1]}` : this.def?.lampName === 'antifurto' ? 'all’antifurto' : this.def?.lampName === 'campanello' ? 'al campanello' : `alla ${this.def?.lampName ?? 'lampada'}`}.`, 'Porta un filo fin lì.');
+      else this.say('bad', `Nessun filo arriva ${this.many ? `a «${this.many.find((o) => o.id === dead)!.name}»` : this.counting ? `alla lampada che vale ${dead[1]}` : toThe(this.def?.lampName ?? 'lampada')}.`, 'Porta un filo fin lì.');
       return this.emit('wrong');
     }
     this.busy = true;
@@ -898,10 +912,12 @@ export class Game {
   }
   private fail(r: Bit[], o: number | null) {
     const w = this.wanted(r)!;
-    const again = this.def?.plain && !this.many && this.parts.length === 1 ? 'Prova un altro pezzo.' : 'Cambia qualcosa e riprova.';
+    const again = this.swaps ? 'Tocca un pezzo per toglierlo, poi provane un altro.' : this.def?.plain && !this.many && this.parts.length === 1 ? 'Prova un altro pezzo.' : 'Cambia qualcosa e riprova.';
+    /** una corrente troppo piccola è arrivata dove ne serve una grande */
+    const flow = this.def?.weak ? currents(this.circuit, r).wires : [], starved = this.lamps.find((id, i) => (w >> i) & 1 && !(((o ?? 0) >> i) & 1) && this.wires.some((x, k) => x.to === id && flow[k]?.value));
     this.failed = true;
     this.hinted = false;
-    if (o === null && this.electric) {
+    if (o === null && this.parts.some((p) => isTransistor(p.type))) {
       this.say('bad', `Con ${this.describe(r)} la corrente torna indietro fino al comando, e il ponte non sa che cosa fare.`, 'Togli un filo e riprova.');
       this.hint = 'C’è un filo di troppo: al comando deve arrivare solo la leva.';
     } else if (o === null) {
@@ -911,13 +927,14 @@ export class Game {
       this.say('bad', `Con ${this.describe(r)} la macchina dice ${o}. Deve dire ${w}.`, again);
       const lamp = (o & 1) !== (w & 1) ? 1 : 2;
       this.hint = lamp === 1 && !this.hasStar('somma', 1) ? this.level.hint : `Guarda la lampada che vale ${lamp}: qui è ${o & lamp ? 'accesa, ma dovrebbe restare spenta. Segui il filo acceso all’indietro: da dove arriva?' : 'spenta, ma dovrebbe accendersi. In quali prove ti serve accesa?'}`;
+    } else if (starved) {
+      const name = this.many?.find((l) => l.id === starved)?.name;
+      this.say('bad', this.level.id === 'transistor' ? 'La corrente del termometro arriva alla ventola, ma è troppo piccola per farla girare.' : `La corrente arriva ${name ? `a «${name}»` : toThe(this.def!.lampName!)}, ma è troppo piccola. Ci vuole quella della pila.`, again);
+      this.hint = this.def!.hint!;
     } else if (this.many) {
       const i = this.many.findIndex((_, i) => ((o ^ w) >> i) & 1), on = (o >> i) & 1;
       this.say('bad', `Guarda «${this.many[i].name}»: con ${this.describe(r)} fa ${on}. Deve fare ${1 - on}.`, again, this.many[i].at < 0.4);
       this.hint = this.def!.hint!;
-    } else if (this.def?.weak && w && currents(this.circuit, r).wires.some((c, i) => c.value && isLamp(this.wires[i].to))) {
-      this.say('bad', 'La corrente del termometro arriva alla ventola, ma è troppo piccola per farla girare.', again);
-      this.hint = this.def.hint!;
     } else {
       this.say('bad', `Con ${this.describe(r)} la macchina fa ${o}. Deve fare ${w}.`, again);
       this.hint = this.level.kind === 'free' ? this.level.first.hint : this.def!.hint!;
@@ -957,9 +974,10 @@ export class Game {
     const v = simulate(this.circuit, this.levers).values;
     if (at > order.length) {
       if (this.counting) return `Lampada da 1: ${read(this.circuit, v, 'L1') ? 'accesa' : 'spenta'}. Lampada da 2: ${read(this.circuit, v, 'L2') ? 'accesa' : 'spenta'}. La macchina dice ${this.result(this.levers)}.`;
-      const o = read(this.circuit, v, this.lamps[0]);
-      if (this.def?.loose && this.def.object) return `${this.def.lampName === 'antifurto' ? 'L’antifurto' : `La ${this.def.lampName}`} riceve ${o}.`;
-      return `La ${this.def?.lampName ?? 'lampada'} riceve ${o}: ${o ? 'si accende' : 'resta spenta'}.`;
+      if (this.many) return `Ecco che cosa arriva in fondo: ${this.many.map((l) => `«${l.name}» riceve ${read(this.circuit, v, l.id)}`).join(', ')}.`;
+      const o = read(this.circuit, v, this.lamps[0]), name = the(this.def?.lampName ?? 'lampada');
+      if (this.def?.object && this.def.object !== 'stairs') return `${name} riceve ${o}.`;
+      return `${name} riceve ${o}: ${o ? 'si accende' : 'resta spenta'}.`;
     }
     const id = order[at - 1];
     const type = this.parts.find((p) => p.id === id)!.type as Gate; // il passo passo c'è solo con le porte logiche
@@ -1056,7 +1074,7 @@ export class Game {
     const parts: Turn = { kind: 'parts', at: this.parts.map((p) => p.id), late: true };
     if (this.def?.faults) return this.untried() ?? parts;
     const slots = this.parts.filter((p) => p.slot);
-    if (this.failed) return this.hint && !this.hinted ? { ...press('hint')!, late: true } : slots.length ? { kind: 'tray', at: [], late: true } : null;
+    if (this.failed) return this.hint && !this.hinted ? { ...press('hint')!, late: true } : this.swaps ? { ...parts, at: slots.map((p) => p.id) } : slots.length ? { kind: 'tray', at: [], late: true } : null;
     if (slots.some((p) => !p.type || p.type === 'FILO') || (this.loose && !this.parts.length)) return { kind: 'tray', at: [] };
     const bare = this.bare();
     if (bare.length) return { kind: 'pins', at: bare, late: !!this.pending };
@@ -1223,7 +1241,7 @@ export class Game {
   }
   bookHidden = $derived(this.phase === 'ask' && !this.bookOpen);
   /** il passo passo racconta le porte logiche: niente transistor, e niente aiuti con i guasti */
-  stepped = $derived(this.detailed && !this.def?.battery && !this.def?.faults);
+  stepped = $derived(this.detailed && !this.electric && !this.def?.battery && !this.def?.faults && this.parts.every((p) => p.type));
   canSlow = $derived(this.stepped && !this.busy && !this.slow && this.wires.length > 0 && !this.asking && !this.whole && !this.twin);
   tray: Piece[] = $derived.by(() => {
     const l = this.level;
@@ -1299,6 +1317,11 @@ export class Game {
       return read(c, v, id);
     };
     const names = this.def?.leverNames;
+    /** un posto con due fili dallo stesso morsetto: se il pezzo ha un ingresso solo ne basta uno */
+    const spare = (w: Wire) => {
+      const p = w.to.endsWith(':1') && c.parts.find((p) => p.id === partOf(w.to));
+      return !!p && !!p.type && inputsOf(p.type) === 1 && c.wires.some((x) => x.to === p.id + ':0' && x.from === w.from);
+    };
     return {
       key: `${this.cur}/${this.free ? 0 : this.round}/${this.stamp}`,
       scene: open ? 'bridges' : 'bench',
@@ -1321,13 +1344,13 @@ export class Game {
       wires: this.wires.map((w, i) => ({
         ...w, value: flow && v[w.from] !== null ? flow.wires[i].value : v[w.from], back: !!flow?.wires[i].back,
         travel: fresh.includes(w.from), selected: this.selected === 'w' + wireId(w),
-      })),
+      })).filter((w) => !spare(w)),
       probes: this.inner.filter((id) => this.wires.some((w) => w.from === id && !isLamp(w.to))).map((id) => ({ id, letter: wireLetter(id), value: v[id], on: this.probes.includes(id) })),
       digits: this.detailed,
       hidden: this.hidden,
       editable: this.editable,
       touch: !!q && !this.solved && (q.do === 'touch' || q.do === 'cut'),
-      tap: !this.busy && (this.byHand || (this.phase === 'try' && (!!this.def?.faults || this.parts.some((p) => turns(p.type))))),
+      tap: !this.busy && (this.byHand || (this.phase === 'try' && (!!this.def?.faults || this.parts.some((p) => turns(p.type)) || (this.swaps && this.parts.some((p) => p.slot && p.type))))),
       battery: !!this.def?.battery && !this.opened,
       frame: this.def?.inside && !this.opened ? this.def.inside : null,
       free: this.free,

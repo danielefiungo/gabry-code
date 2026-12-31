@@ -9,11 +9,13 @@
     const wanted = game.goal(c, r);
     return (v ? 'y' : '') + (wanted !== null && v !== wanted ? ' no' : '');
   };
+  /** due uscite con un nome lungo: «fantasma» e «lanterna» devono stare una accanto all'altra */
+  const tight = $derived(game.columns.length > 3 && game.columns.some((c) => c.head.split(' ').some((w) => w.length > 6)));
   const head = (c: Column) => (mini && c.id === 'want' && !game.counting ? 'deve' : mini || game.columns.length > 4 ? c.head.replace('filo ', '') : c.head);
 </script>
 
 <!-- le prove già fatte: una riga per ogni modo di mettere le leve -->
-<table class={{ mini, many: game.columns.length > 5, lots: game.columns.length > 7 }}>
+<table class={{ mini, tight, many: game.columns.length > 5, lots: game.columns.length > 7 }}>
   <thead><tr>{#each game.columns as c, i (c.id + i)}<th class={{ hot: game.stepColumn === c.id }}>{head(c)}{#if c.sub && !mini && game.columns.length < 6}<br />{c.sub}{/if}</th>{/each}</tr></thead>
   <tbody>
     {#each game.rows as r (rowKey(r))}
@@ -70,6 +72,9 @@
     .mini th { font-size: 11px; }
     .mini.many { border-spacing: 2px 3px; }
     .mini.many th { font-size: 10px; }
-    .mini.many td { min-width: 14px; font-size: 13px; border-radius: 4px; }
+    .mini.many td, .mini.tight td { min-width: 14px; font-size: 13px; border-radius: 4px; }
+    .mini.tight { border-spacing: 2px 3px; }
+    .mini.tight th { font-size: 9.5px; padding: 0; }
+    .mini.tight.many th { hyphens: auto; }
   }
 </style>

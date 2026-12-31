@@ -2,7 +2,7 @@
 
 **[Gioca](https://danielefiungo.github.io/gabry-code/)**
 
-Un gioco di logica per bambini curiosi, dai 7 anni in su. Si parte da un ponte che fa passare la corrente e si arriva a costruire una macchina che fa uno più uno. Per strada si incontrano diodi e LED, e alla fine si aprono le scatole: con i transistor si rifanno i pezzi usati all'inizio.
+Un gioco di logica per bambini curiosi, dai 7 anni in su. Si parte da un ponte che fa passare la corrente e si arriva a costruire una macchina che fa uno più uno. Per strada si incontrano diodi e LED, si fa funzionare un luna park e si aprono le scatole: con i transistor si rifanno i pezzi usati all'inizio. Alla fine porte logiche, transistor e pila lavorano insieme nelle grandi macchine, dall'ascensore al razzo.
 
 Funziona nel browser, su computer, tablet e telefono. Non ha pubblicità, account o server: i progressi restano nel browser di chi gioca.
 
@@ -51,6 +51,7 @@ Serve una sola impostazione, una volta: in **Settings → Pages**, alla voce **S
 | Tocca una prova nella cassetta, sotto il banco | La macchina la fa davvero, e si vede se la lampada si accende |
 | Tocca un filo di mezzo, quando il gioco lo chiede | Risponde alla domanda |
 | Tocca un diodo o un LED | Lo gira dall'altra parte |
+| Tocca un pezzo già messo, dove i posti vuoti sono più di uno | Torna nella cassetta, e se ne prova un altro |
 | Tocca un pezzo, nella caccia al guasto | Lo indica come rotto: vale solo se con quelle leve si vede che sbaglia |
 | Tasti `A` e `B`, `Ctrl`/`Cmd`+`Z` | Leve, annulla |
 | Tasti `C`, `D`… e `1`–`4` | Palline dei fili, prove da scegliere |
@@ -61,8 +62,9 @@ Serve una sola impostazione, una volta: in **Settings → Pages**, alla voce **S
 ## Com'è fatto
 
 - `src/game`: regole, livelli, simulatore dei circuiti e salvataggio. Non sa niente della grafica.
-- `src/game/circuit.ts` tiene insieme porte logiche e componenti veri. Con i componenti più fili possono arrivare allo stesso morsetto, e la corrente può tornare indietro.
+- `src/game/circuit.ts` tiene insieme porte logiche e componenti veri. Con i componenti più fili possono arrivare allo stesso morsetto, e la corrente può tornare indietro. Porte e componenti possono stare sullo stesso banco: dove serve la pila, leve e porte danno una corrente piccola, che comanda un transistor ma non muove un motore.
 - `src/scene`: il banco in 3D, con Three.js. Disegna quello che dice il gioco e gli riporta i gesti. `src/scene/route.ts` cerca la strada dei fili appoggiati sulla breadboard: angoli retti, intorno ai pezzi, mai due correnti diverse una sull'altra; dove si incrociano, un filo scavalca l'altro. Mentre si trascina un pezzo i suoi fili sono curve morbide.
+- Gli oggetti che le macchine fanno funzionare sono in `src/scene/objects.ts` (i primi), `rides.ts` (il luna park) e `machines.ts` (le grandi macchine); `things.ts` li mette insieme. Per aggiungerne uno: il nome in `ObjectKind` (`src/game/levels.ts`), il disegno in uno di questi file, e la figura per la mappa in `pictures` (`src/scene/stage.ts`).
 - `src/ui`: scheda, quaderno, cassetta, pulsanti e mappa, con Svelte. Ogni cosa ha il suo posto: si legge sulla carta (la scheda in alto, il quaderno), si prende dalla cassetta sotto il banco, si preme in basso a destra. L'ultima frase di ogni obiettivo è la mossa da fare, e la scheda la evidenzia da sola. Sul telefono il banco prende più spazio possibile e il quaderno diventa un taccuino piccolo (nella scheda in verticale, in alto a destra in orizzontale): un tocco lo apre in grande sopra il banco, un altro lo chiude. Sul banco libero, da cinque pezzi in su, pezzi e palline si stringono: ci deve stare una macchina di soli NAND.
 - Sul telefono, nei livelli con tanti fili (`wide` in `src/game/levels.ts`) e dove si costruisce da zero, il banco è fatto in un altro modo (`band` in `src/scene/layout.ts`): leve e lampadine stanno in una striscia in alto e i pezzi prendono tutta la larghezza; al posto dei fili delle leve ci sono bandierine A e B, e i fili si rivedono per un momento quando si muove la leva. `src/scene/tidy.ts` è il tasto «Riordina»: prova molte disposizioni e tiene quella con meno incroci e fili più corti. Guarda solo i collegamenti che ci sono, quindi non aiuta a trovare la soluzione.
 - `src/ui/cues.svelte.ts` fa la regia dei messaggi: prima la stella, poi la risposta sul foglietto, poi l'obiettivo nuovo sulla scheda in alto, poi un richiamo su quello che si può toccare. Se nessuno si muove, il richiamo torna. Che cosa indicare lo decide `turn`, in `src/game/game.svelte.ts`.

@@ -169,7 +169,7 @@ describe('livelli con tanti fili sul telefono', () => {
       g.start(i, 0);
       return Array.from({ length: roundsOf(i) }, (_, r) => (g.start(i, r), phone(g, 0.9).band ? x.id : ''));
     });
-    expect([...new Set(wide)].filter(Boolean)).toEqual(['tuttonand', 'scale', 'guasto', 'inventa', 'somma', 'uguali']);
+    expect([...new Set(wide)].filter(Boolean)).toEqual(['tuttonand', 'scale', 'guasto', 'inventa', 'somma', 'uguali', 'lavatrice']);
   });
 });
 

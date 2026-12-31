@@ -62,7 +62,7 @@ export interface Wire {
 export interface Circuit {
   parts: Part[];
   wires: Wire[];
-  /** le leve danno una corrente piccola: comanda un transistor, ma non accende niente */
+  /** leve e porte logiche danno una corrente piccola: comanda un transistor, ma non accende niente */
   weak?: boolean;
 }
 
@@ -91,6 +91,8 @@ function roads(p: Part, on: Bit): [string, string][] {
   return isTransistor(p.type) && on ? [[a, b]] : [];
 }
 const sources = (levers: Bit[]) => ['P', ...(levers[0] ? ['A'] : []), ...(levers[1] ? ['B'] : [])];
+/** Le porte logiche accese: anche da loro parte corrente. */
+const gatesOn = (c: Circuit, state: Record<string, Bit>) => c.parts.filter((p) => isGate(p.type) && state[p.id]).map((p) => p.id);
 
 /**
  * I morsetti raggiunti dalla corrente. Lungo i fili va in tutti e due i versi: se due fili si incontrano può tornare indietro.
@@ -98,7 +100,6 @@ const sources = (levers: Bit[]) => ['P', ...(levers[0] ? ['A'] : []), ...(levers
  */
 function spread(c: Circuit, from: string[], state: Record<string, Bit>): Set<string> {
   const live = new Set(from);
-  for (const p of c.parts) if (isGate(p.type) && state[p.id]) live.add(p.id);
   const links = [...c.wires.flatMap((w): [string, string][] => [[w.from, w.to], [w.to, w.from]]), ...c.parts.flatMap((p) => roads(p, state[p.id]))];
   for (let more = true; more; ) {
     more = false;
@@ -121,7 +122,8 @@ export interface Run {
 export function simulate(c: Circuit, levers: Bit[], init: Bit = 0): Run {
   const state: Record<string, Bit> = {}, on = sources(levers);
   for (const p of c.parts) state[p.id] = p.type ? init : 0;
-  let live = spread(c, on, state), changed = true;
+  const flood = () => spread(c, [...on, ...gatesOn(c, state)], state);
+  let live = flood(), changed = true;
   const at = (t: string) => (live.has(t) ? 1 : 0) as Bit;
   for (let n = 0; changed && n < 80; n++) {
     changed = false;
@@ -131,7 +133,7 @@ export function simulate(c: Circuit, levers: Bit[], init: Bit = 0): Run {
       const r = p.stuck ?? (isGate(p.type) ? GATES[p.type].f(a, b) : p.type === 'NPN' ? b : ((1 - b) as Bit));
       if (r !== state[p.id]) {
         state[p.id] = r;
-        live = spread(c, on, state);
+        live = flood();
         changed = true;
       }
     }
@@ -154,7 +156,7 @@ export interface Current {
  * Un filo è acceso anche quando la corrente ci arriva e non può andare avanti.
  */
 export function currents(c: Circuit, levers: Bit[], run: Run = simulate(c, levers)): { wires: Current[]; parts: Set<string> } {
-  const on = sources(levers), forward = new Set<number>(), back = new Set<number>(), parts = new Set<string>();
+  const on = [...sources(levers), ...gatesOn(c, run.state)], forward = new Set<number>(), back = new Set<number>(), parts = new Set<string>();
   type Step = { to: string; done: () => void };
   const steps = new Map<string, Step[]>();
   const add = (a: string, to: string, done: () => void) => steps.set(a, [...(steps.get(a) ?? []), { to, done }]);

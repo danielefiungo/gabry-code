@@ -8,7 +8,8 @@ import { Bead, Bridges, Flag, Lever, PartActor, Pin, Plate, WIRE_Z, WireActor, c
 import { battery, legs, still } from './components';
 import { C, GATE_COLOR, Label, PITCH, Tweens, box, disc, dispose, ease, gateShape, holesTexture, planksTexture, mat, mesh, reflect, rod, signal } from './kit';
 import { Layout, PHONE, RAIL, type XY } from './layout';
-import { THINGS, type Thing } from './objects';
+import type { Thing } from './objects';
+import { BROAD, TALL, THINGS } from './things';
 import { SPREAD, scenery, solderer } from './scenery';
 import { tidy } from './tidy';
 
@@ -229,9 +230,9 @@ export class Stage {
     s.environmentIntensity = 0.5;
     sun.position.set(-3, 4, 6);
     s.add(new THREE.HemisphereLight('#ffffff', '#b89a78', 1.7), sun);
-    const thing = (k: keyof typeof THINGS) => () => {
+    const thing = (k: keyof typeof THINGS, levers: Bit[] = [1, 1]) => () => {
       const t = THINGS[k](new Tweens());
-      t.set(1, [1, 1], true);
+      t.set(1, levers, true);
       return t.group;
     };
     const nands = () => {
@@ -262,6 +263,8 @@ export class Stage {
       ponte: thing('bulb'), and: thing('safe'), or: thing('bell'), not: thing('fridge'), nand: thing('park'), mistero: crate, oggetti: thing('door'),
       travestito: () => still('NAND'), tuttonand: nands, scale: thing('stairs'), guasto: solderer, inventa: thing('alarm'), somma: lamps, uguali: levers, diodo: () => still('DIODO'),
       led: thing('tree'), transistor: thing('fan'), dentro: () => still('NPN'), dispettoso: thing('lamppost'),
+      ruota: thing('wheel'), fantasma: thing('ghost'), barattoli: thing('cans'), tendone: thing('tent'), cavalli: thing('horses', [0, 0]), drago: thing('dragon', [1, 0]),
+      passaggio: thing('crossing', [0]), autolavaggio: thing('carwash', [1, 0]), ascensore: thing('lift'), lavatrice: thing('washer'), bilancia: thing('scales', [1, 0]), razzo: thing('rocket'),
     };
     const out: Record<string, string> = {};
     for (const [id, make] of Object.entries(what)) {
@@ -466,20 +469,21 @@ export class Stage {
       if (!a) {
         const holder = new THREE.Group();
         const thing = THINGS[s.kind](this.tw), ask = new Label(1.5, 1.5, 118).text('?');
-        const k = l.band ? 0.56 : (l.narrow ? 0.82 : 1.08) * (s.size ?? (s.id === 'L1' ? 0.68 : s.id === 'L2' ? 0.86 : s.id === TWIN_LAMP ? 0.62 : 1));
+        const k = l.band ? 0.56 : (l.narrow ? 0.82 : BROAD.has(s.kind) ? 0.96 : 1.08) * (s.size ?? (s.id === 'L1' ? 0.68 : s.id === 'L2' ? 0.86 : s.id === TWIN_LAMP ? 0.62 : 1));
         thing.group.scale.setScalar(k);
         ask.position.set(0, 0.25 * k, 2);
         ask.renderOrder = 6;
         ask.material.depthTest = false;
         ask.visible = false;
         const name = new Label(2.3, 0.52, 82, 600, C.white).text(s.label);
-        name.position.set(0, s.id === 'L' ? -1.95 * k : -1.5 * k, 0.1);
+        const low = s.id === 'L' || TALL.has(s.kind); // il nome sta più in basso, e il filo parte da sotto il nome
+        name.position.set(0, low ? -1.95 * k : -1.5 * k, 0.1);
         holder.add(thing.group, ask, name);
         holder.position.set(x, y, 0);
         this.deck.add(holder);
         this.lamps.set(s.id, (a = { thing, ask, holder }));
         if (!fresh) this.tw.run(0.45, (k) => holder.scale.setScalar(Math.max(0.001, k)), { key: holder, ease: ease.back });
-        const link = rod(new THREE.Vector3(...l.pin(s.id), 0.2), l.band ? new THREE.Vector3(x, y - (s.id === 'L' ? 1.38 : 1.14), 0.2) : new THREE.Vector3(x - 0.5, y, 0.2), 0.09, signal(0));
+        const link = rod(new THREE.Vector3(...l.pin(s.id), 0.2), l.band ? new THREE.Vector3(x, y - (low ? 1.38 : 1.14), 0.2) : new THREE.Vector3(x - 0.5, y, 0.2), 0.09, signal(0));
         this.lampLinks.set(s.id, link);
         this.deck.add(link);
       }

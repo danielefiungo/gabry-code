@@ -1,4 +1,5 @@
-// Gli oggetti che la macchina fa funzionare: lampada, frigo, cassaforte, campanello, parcheggio, scale, porta, cinture, irrigatore, trenino,
+// Gli oggetti che la macchina fa funzionare, e i mattoncini per costruirli. Quelli del luna park e le grandi macchine hanno il loro file.
+// Qui: lampada, frigo, cassaforte, campanello, parcheggio, scale, porta, cinture, irrigatore, trenino,
 // antifurto, gattaiola, albero, ventola, lampione, lucine e semaforo.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -14,7 +15,7 @@ export interface Thing {
 }
 
 let glow: THREE.Texture;
-class Light {
+export class Light {
   group = new THREE.Group();
   private sprite: THREE.Sprite;
   private lamp: THREE.PointLight;
@@ -249,10 +250,10 @@ function stairs(tw: Tweens): Thing {
 
 // ---------- mattoncini comuni ai quattro oggetti con i personaggi ----------
 /** Sferetta leggera: occhi, fiori, orsetti. */
-const dot = (r: number, m: THREE.Material, x = 0, y = 0, z = 0) => mesh(new THREE.SphereGeometry(r, 16, 12), m, x, y, z);
+export const dot = (r: number, m: THREE.Material, x = 0, y = 0, z = 0) => mesh(new THREE.SphereGeometry(r, 16, 12), m, x, y, z);
 
 /** Fonde i pezzi fermi con lo stesso materiale: meno disegni da fare sui tablet. */
-function weld<T extends THREE.Object3D>(g: T): T {
+export function weld<T extends THREE.Object3D>(g: T): T {
   g.updateMatrixWorld(true);
   const inv = g.matrixWorld.clone().invert(), by = new Map<THREE.Material, THREE.BufferGeometry[]>();
   g.traverse((o) => {
@@ -266,7 +267,7 @@ function weld<T extends THREE.Object3D>(g: T): T {
 }
 
 /** Va da 0 a 1 e ritorno ripartendo sempre da dove si trova, anche a metà animazione. */
-function slider(tw: Tweens, dur: number, f: (x: number) => void, e = ease.inOut) {
+export function slider(tw: Tweens, dur: number, f: (x: number) => void, e = ease.inOut) {
   const key = {};
   let x = 0, to = 0;
   f(0);
@@ -280,7 +281,7 @@ function slider(tw: Tweens, dur: number, f: (x: number) => void, e = ease.inOut)
 }
 
 /** Omino di legno alto circa 1, con i piedi a y=0. */
-function doll(color: string, hair: string) {
+export function doll(color: string, hair: string) {
   const g = new THREE.Group(), ink = mat(C.ink, { rough: 0.3 });
   const pts = [[0.001, 0], [0.2, 0.005], [0.26, 0.07], [0.27, 0.2], [0.22, 0.42], [0.13, 0.62], [0.001, 0.68]].map(([x, y]) => new THREE.Vector2(x, y));
   g.add(mesh(new THREE.LatheGeometry(new THREE.SplineCurve(pts).getPoints(16), 20), mat(color, { rough: 0.35 })), dot(0.235, mat('#f6d3a8'), 0, 0.8, 0));
@@ -293,7 +294,7 @@ function doll(color: string, hair: string) {
 
 const dropGeo = new THREE.SphereGeometry(1, 7, 5); // condivisa: dispose() non tocca le InstancedMesh
 /** Gocce a ciclo continuo. Quando si chiude l'acqua quelle già in volo finiscono di cadere. */
-class Drops {
+export class Drops {
   mesh: THREE.InstancedMesh;
   private t = 0;
   private on = false;
@@ -813,6 +814,16 @@ function cat(tw: Tweens): Thing {
   };
 }
 
+/** Stella a cinque punte, spessa. */
+export function star(r: number, m: THREE.Material, x = 0, y = 0, z = 0) {
+  const s = new THREE.Shape();
+  for (let i = 0; i < 10; i++) {
+    const a = (i / 10) * Math.PI * 2 + Math.PI / 2, q = i % 2 ? r * 0.43 : r;
+    s.lineTo(Math.cos(a) * q, Math.sin(a) * q);
+  }
+  return mesh(new THREE.ExtrudeGeometry(s, { depth: 0.1, bevelEnabled: true, bevelSize: 0.03, bevelThickness: 0.03, bevelSegments: 2 }), m, x, y, z);
+}
+
 /** L'albero: la stella in punta si accende quando la corrente arriva in fondo alla fila. */
 function tree(tw: Tweens): Thing {
   const group = new THREE.Group(), green = mat('#3f8f52', { rough: 0.85 }), pot = mat(C.coral, { rough: 0.5 });
@@ -826,13 +837,8 @@ function tree(tw: Tweens): Thing {
     group.add(b);
     return b;
   });
-  const star = new THREE.Shape();
-  for (let i = 0; i < 10; i++) {
-    const a = (i / 10) * Math.PI * 2 + Math.PI / 2, q = i % 2 ? 0.15 : 0.35;
-    star.lineTo(Math.cos(a) * q, Math.sin(a) * q);
-  }
   const gold = new THREE.MeshStandardMaterial({ color: '#8d7a45', roughness: 0.3, emissive: '#ffb300', emissiveIntensity: 0 });
-  group.add(mesh(new THREE.ExtrudeGeometry(star, { depth: 0.1, bevelEnabled: true, bevelSize: 0.03, bevelThickness: 0.03, bevelSegments: 2 }), gold, 0, 1.2, 0.72));
+  group.add(star(0.35, gold, 0, 1.2, 0.72));
   const light = new Light(3.6, 8, 0.9);
   light.group.position.y = 1.2;
   group.add(light.group);
@@ -952,7 +958,7 @@ function lamppost(tw: Tweens): Thing {
 }
 
 /** Un LED grande, in piedi sul suo zoccolo. */
-const bigLed = (color: string) => (): Thing => {
+const bigLed = (color: string): Make => () => {
   const group = new THREE.Group(), steel = metal('steel');
   const dome = mesh(new THREE.CapsuleGeometry(0.5, 0.45, 12, 28), lens(color, false), 0, 0.18, 0.72), rim = mesh(new THREE.CylinderGeometry(0.62, 0.62, 0.18, 32), lens(color, false), 0, -0.36, 0.72);
   for (const x of [-0.18, 0.18]) group.add(mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.5, 10), steel, x, -0.66, 0.72));
@@ -968,7 +974,7 @@ const bigLed = (color: string) => (): Thing => {
 };
 
 /** Una luce del semaforo, con la sua visiera. */
-const signalLight = (color: string) => (): Thing => {
+const signalLight = (color: string): Make => () => {
   const group = new THREE.Group(), shell = mat('#22282b', { rough: 0.5 });
   const face = disc(0.62, 0.14, lens(color, false), 0, 0, 0.56, 40), glow = halo(color, 5.2, 0.03);
   const visor = mesh(new THREE.CylinderGeometry(0.72, 0.72, 0.5, 36, 1, true, Math.PI / 2, Math.PI), new THREE.MeshStandardMaterial({ color: '#22282b', roughness: 0.5, side: THREE.DoubleSide }), 0, 0, 0.74);
@@ -983,7 +989,8 @@ const signalLight = (color: string) => (): Thing => {
   };
 };
 
-export const THINGS: Record<ObjectKind, (tw: Tweens) => Thing> = {
+export type Make = (tw: Tweens) => Thing;
+export const OBJECTS = {
   bulb, fridge, safe, bell, park, stairs, door, belts, sprinkler, train, alarm, cat, tree, fan, lamppost,
   ledA: bigLed(C.leverA), ledB: bigLed(C.leverB), green: signalLight('#3ddc6a'), red: signalLight('#ff4a3a'),
-};
+} satisfies Partial<Record<ObjectKind, Make>>;

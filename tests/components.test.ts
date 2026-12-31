@@ -203,7 +203,7 @@ describe('dentro le scatole', () => {
     wire(g, 'P>p1:0 P>p2:0 A>p1:1 A>p2:1 p1>L1 p2>L2');
     expect(await test(g)).toBe(true);
     expect(g.stars('dispettoso')).toEqual([true, false, true]);
-    expect(ids(g)).toEqual([]); // è l'ultimo livello
+    expect(ids(g)).toEqual(['next']);
   });
 });
 
@@ -318,5 +318,6 @@ describe('contenuti', () => {
       return ROWS[2].map((r: Bit[]) => outputs(c, r, ['L'])![0]).join('');
     };
     expect([run('Dentro un AND'), run('Dentro un OR'), run('Dentro un NAND'), run('Il diodo tra due fili')]).toEqual(['0001', '0111', '1110', '0111']);
+    expect([run('La scatola decide'), run('Ogni leva fa due lavori')]).toEqual(['0001', '0110']);
   });
 });
