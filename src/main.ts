@@ -1,6 +1,7 @@
 import '@fontsource/lexend/latin-400.css';
 import '@fontsource/lexend/latin-600.css';
 import '@fontsource/lexend/latin-800.css';
+import '@fontsource/patrick-hand/latin-400.css';
 import './app.css';
 import { mount } from 'svelte';
 import App from './App.svelte';

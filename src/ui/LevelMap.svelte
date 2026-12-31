@@ -2,6 +2,7 @@
   import { nameOf, type Piece } from '../game/circuit';
   import { LEVELS, type Game } from '../game/game.svelte';
   import { CHAPTERS, type Level } from '../game/levels';
+  import Icon from './Icon.svelte';
   import Star from './Star.svelte';
   let { game, thumbs, pictures, controls }: { game: Game; thumbs: Record<Piece, string>; pictures: Record<string, string>; controls: import('svelte').Snippet } = $props();
   const done = (i: number) => game.stars(LEVELS[i].id).some(Boolean);
@@ -44,13 +45,16 @@
     {/each}
   </div>
 </div>
+<!-- sempre in vista: la mappa si apre già scesa fino al livello da fare -->
+<button class="notes" onclick={() => (game.screen = 'notes')}><Icon name="book" />Appunti</button>
 
 <style>
-  .map { position: fixed; inset: 0; overflow-y: auto; background: var(--veil); color: #fff; padding: calc(18px + var(--safe-t)) max(4vw, 16px) calc(28px + var(--safe-b)); }
+  .map { position: fixed; inset: 0; overflow-y: auto; background: var(--veil); color: #fff; padding: calc(18px + var(--safe-t)) max(4vw, 16px) calc(84px + var(--safe-b)); }
   header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; max-width: 1180px; margin: 0 auto 12px; }
   h1 { font-size: clamp(30px, 4.4vw, 46px); font-weight: 800; line-height: 1.05; }
   .tot { display: flex; align-items: center; gap: 6px; background: var(--paper); color: var(--ink); border-radius: 22px; padding: 6px 16px 6px 10px; font-weight: 600; }
   .controls { display: flex; gap: 8px; margin-left: auto; }
+  .notes { position: fixed; right: max(4vw, 16px); bottom: calc(16px + var(--safe-b)); display: flex; align-items: center; gap: 8px; box-shadow: 0 4px 0 var(--edge), 0 6px 18px 4px #0009; }
   .list { max-width: 1180px; margin: 0 auto; display: grid; grid-template-columns: 1fr 1fr; gap: 12px 16px; }
   section { grid-column: 1 / -1; }
   .half { grid-column: auto; }

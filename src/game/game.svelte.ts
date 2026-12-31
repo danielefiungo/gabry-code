@@ -81,7 +81,7 @@ export const wireLetter = (id: string) => String.fromCharCode(66 + Number(id.sli
 
 export class Game {
   save: SaveData = $state(emptySave());
-  screen: 'start' | 'map' | 'play' = $state('start');
+  screen: 'start' | 'map' | 'play' | 'notes' = $state('start');
   cur = $state(0);
   round = $state(0);
   phase: Phase = $state('try');

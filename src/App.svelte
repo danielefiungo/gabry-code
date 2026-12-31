@@ -9,6 +9,7 @@
   import Icon from './ui/Icon.svelte';
   import LevelMap from './ui/LevelMap.svelte';
   import Menu from './ui/Menu.svelte';
+  import Notes from './ui/Notes.svelte';
   import Play from './ui/Play.svelte';
   import Start from './ui/Start.svelte';
 
@@ -85,11 +86,11 @@
   });
 
   $effect(() => {
-    if (stage) stage.paused = game.screen === 'map';
+    if (stage) stage.paused = game.screen === 'map' || game.screen === 'notes';
   });
 
   // il tasto Indietro torna alla schermata di prima, invece di uscire dal gioco
-  const DEPTH = { start: 0, map: 1, play: 2 };
+  const DEPTH = { start: 0, map: 1, play: 2, notes: 2 };
   history.replaceState({ depth: 0 }, '');
   $effect(() => {
     const to = DEPTH[game.screen], from = history.state?.depth ?? 0;
@@ -101,6 +102,7 @@
     if (depth >= DEPTH[game.screen]) return;
     earned = null;
     if (game.screen === 'play') game.leave();
+    else game.screen = 'map';
     if (!depth) game.screen = 'start';
   }
 
@@ -177,6 +179,8 @@
     <Start onplay={play} onhole={hole} resume={Object.keys(game.save.stars).length > 0} />
   {:else if game.screen === 'map'}
     <LevelMap {game} {thumbs} {pictures} {controls} />
+  {:else if game.screen === 'notes'}
+    <Notes {game} {thumbs} />
   {:else}
     <Play {game} {thumbs} {controls} onhole={hole} ondrag={(g, e) => stage?.dragFromTray(g, e)} ontidy={() => stage && game.arrange(stage.tidy())} onsay={() => sound.play('say')} oncall={(t, strong) => stage?.beckon(t, strong)} />
     {#if earned}<img class="earned" src={thumbs[earned.gate]} alt="" {@attach fly} />{/if}

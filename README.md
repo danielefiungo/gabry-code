@@ -14,6 +14,12 @@ Dopo la prima apertura con internet il gioco funziona anche senza rete. Se esce 
 
 Su iPhone e iPad l'app installata ha una memoria separata da quella di Safari: i progressi fatti nel browser non passano all'app.
 
+## Il quaderno degli appunti
+
+Dalla mappa, il pulsante **Appunti** apre un quaderno a quadretti con una pagina per ogni pezzo: la tabella di verità, il simbolo degli schemi, come è fatto con i ponti e come è fatto dentro, con i transistor. Toccando una riga della tabella o una leva, i disegni cambiano. Le pagine si aprono con le stelle; nell'indice, «Apri tutte le pagine» le mostra tutte.
+
+**Stampa** prepara un foglio A4 per pagina: per avere il PDF, nella finestra di stampa si sceglie «Salva come PDF».
+
 ## Provarlo sul computer
 
 Serve [Node.js](https://nodejs.org) 22.12 o più recente.
@@ -68,10 +74,11 @@ Serve una sola impostazione, una volta: in **Settings → Pages**, alla voce **S
 - `src/ui`: scheda, quaderno, cassetta, pulsanti e mappa, con Svelte. Ogni cosa ha il suo posto: si legge sulla carta (la scheda in alto, il quaderno), si prende dalla cassetta sotto il banco, si preme in basso a destra. L'ultima frase di ogni obiettivo è la mossa da fare, e la scheda la evidenzia da sola. Sul telefono il banco prende più spazio possibile e il quaderno diventa un taccuino piccolo (nella scheda in verticale, in alto a destra in orizzontale): un tocco lo apre in grande sopra il banco, un altro lo chiude. Sul banco libero, da cinque pezzi in su, pezzi e palline si stringono: ci deve stare una macchina di soli NAND.
 - Sul telefono, nei livelli con tanti fili (`wide` in `src/game/levels.ts`) e dove si costruisce da zero, il banco è fatto in un altro modo (`band` in `src/scene/layout.ts`): leve e lampadine stanno in una striscia in alto e i pezzi prendono tutta la larghezza; al posto dei fili delle leve ci sono bandierine A e B, e i fili si rivedono per un momento quando si muove la leva. `src/scene/tidy.ts` è il tasto «Riordina»: prova molte disposizioni e tiene quella con meno incroci e fili più corti. Guarda solo i collegamenti che ci sono, quindi non aiuta a trovare la soluzione.
 - `src/ui/cues.svelte.ts` fa la regia dei messaggi: prima la stella, poi la risposta sul foglietto, poi l'obiettivo nuovo sulla scheda in alto, poi un richiamo su quello che si può toccare. Se nessuno si muove, il richiamo torna. Che cosa indicare lo decide `turn`, in `src/game/game.svelte.ts`.
+- `src/notes`: il quaderno degli appunti. `pages.ts` ha i testi e dice con quale stella si apre ogni pagina; `plans.ts` gli schemi, calcolati con lo stesso simulatore del gioco, così il disegno e la tabella non possono contraddirsi; `sketches.ts` gli altri disegni; `pencil.ts` è la matita. Le misure delle pagine sono in `src/ui/Sheet.svelte`: se una pagina si allunga, va controllato che stia ancora in un foglio A4.
 - `src/audio`: musica ed effetti, creati dal browser senza file audio. La canzone è scritta nota per nota in `music.ts`.
 - `public`: icone, `manifest.webmanifest` (nome, colori e icone dell'app installata) e `sw.js`, che tiene una copia del gioco per usarlo senza rete. La parte nel gioco è in `src/pwa.svelte.ts`.
 - `tests`: giocano tutti i livelli dall'inizio alla fine. Si lanciano con `npm test`.
 
 I testi e i livelli sono in `src/game/levels.ts`: si cambiano senza toccare il resto. Le stelle si salvano per posizione: se cambi l'ordine o il numero di quelle di un livello, aggiungi il passaggio in `src/game/save.ts`, altrimenti chi ha già giocato le perde.
 
-Carattere [Lexend](https://www.lexend.com), licenza SIL Open Font.
+Caratteri [Lexend](https://www.lexend.com) e Patrick Hand, licenza SIL Open Font.
