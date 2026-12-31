@@ -1,169 +1,189 @@
-// La canzone dell'officina: ukulele, marimba, fischio, campanellini e attrezzi che battono il tempo.
+// Il suonatore: legge gli spartiti di songs.ts una croma alla volta e li suona con strumenti sintetizzati.
+import type { Mood } from './moments';
+import { BARS, midi, SONGS, stepOf, type Bar, type Drum, type Groove, type Lead, type SongId } from './songs';
 import { hz, Synth } from './synth';
 
-type Lead = 'marimba' | 'whistle' | 'bells';
-interface Tune {
-  /** Un accordo per battuta, oppure due separati da /. */
-  chords: string;
-  /** Otto crome per battuta: una nota, «-» se la nota continua, «.» se c'è silenzio. */
-  notes: string;
-}
-interface Section extends Tune {
-  lead: Lead;
-  /** 0 niente ukulele, 1 leggero, 2 pieno. */
-  strum: 0 | 1 | 2;
-  /** 1 leggere, 2 piene, 3 attrezzi da officina. */
-  drums: 1 | 2 | 3;
-  /** Marimba che risponde alla melodia. */
-  answer?: boolean;
-  /** Semitoni in più: la seconda metà della canzone sale di un tono. */
-  up?: number;
-}
+/** A che punto è una scaletta: quale canzone, quale battuta. */
+interface Place { n: number; bar: number }
 
-const INTRO: Tune = {
-  chords: 'C F C G C F G C',
-  notes: `. . . . . . . . | . . . . . . . . | . . . . . . . . | . . . . . . . .
-    | . . E5 . G5 . . . | . . F5 . A5 . . . | . . G5 . B5 . . . | C6 . G5 . C6 . . .`,
+/** Il timbro degli strumenti che tengono la nota: quanto è forte ogni armonica. */
+const WAVES = {
+  clarinet: [1, 0.04, 0.42, 0.03, 0.2, 0.02, 0.08],
+  organ: [1, 0.55, 0.12, 0.34, 0, 0.1, 0, 0.12],
+  chip: [1, 0, 0.33, 0, 0.2, 0, 0.12],
+  brass: [1, 0.7, 0.55, 0.38, 0.26, 0.16, 0.1, 0.06],
 };
-const VERSE: Tune = {
-  chords: 'C C F G C Am F/G C',
-  notes: `G4 C5 E5 G5 . E5 G5 . | A5 . G5 E5 . C5 . . | A4 C5 F5 A5 . F5 A5 . | B5 . A5 G5 . D5 . .
-    | G4 C5 E5 G5 . E5 G5 . | C6 . B5 A5 . E5 . . | F5 . A5 . G5 . F5 D5 | E5 . C5 . C5 . . .`,
-};
-const VERSE_HIGH: Tune = {
-  chords: VERSE.chords,
-  notes: `G4 C5 E5 G5 . E5 G5 . | A5 . G5 E5 . C5 . . | A4 C5 F5 A5 . F5 A5 . | B5 . A5 G5 . D5 . .
-    | G4 C5 E5 G5 . E5 G5 . | C6 . B5 A5 . E5 . . | F5 A5 C6 A5 G5 B5 D6 B5 | C6 . G5 . C6 . . .`,
-};
-const CHORUS: Tune = {
-  chords: 'F G Em Am F G C C',
-  notes: `C6 . A5 . F5 . A5 C6 | . B5 . G5 . D5 . . | B5 . G5 . E5 . G5 B5 | . A5 . E5 . C5 . .
-    | A5 . F5 . C5 . F5 A5 | . G5 . A5 . B5 . D6 | C6 . G5 . E5 . G5 . | C6 . C6 . C6 . . .`,
-};
-const BRIDGE: Tune = {
-  chords: 'Am Em F C Am Em F G Dm G Em Am Dm Dm G G',
-  notes: `E5 - - C5 - - A4 - | B4 - - E5 - - G5 - | A5 - - F5 - - C5 - | E5 - - G5 - - E5 -
-    | C6 - - A5 - - E5 - | B5 - - G5 - - E5 - | A5 - - C6 - - A5 - | B5 - - D6 - - B5 -
-    | D5 - F5 - A5 - F5 - | B4 - D5 - G5 - D5 - | E5 - G5 - B5 - G5 - | C5 - E5 - A5 - E5 -
-    | F5 - A5 - D6 - A5 - | F5 . F5 . A5 . A5 . | G5 . B5 . D6 . B5 . | G5 A5 B5 C6 D6 . . .`,
-};
-const WORKSHOP: Tune = {
-  chords: 'C C F F C C G A7',
-  notes: `C5 . C5 . E5 G5 . . | . . . . . . . . | F5 . F5 . A5 C6 . . | . . . . . . . .
-    | C5 . C5 . E5 G5 . . | . . . . . . . . | G4 . B4 . D5 . F5 . | A5 . . A5 . A5 . .`,
-};
-const SOLO: Tune = {
-  chords: 'C Am F G C Am F/G C',
-  notes: `E5 G5 C6 G5 E5 G5 C6 . | E5 A5 C6 A5 E5 A5 C6 . | F5 A5 C6 A5 F5 A5 C6 . | G5 B5 D6 B5 G5 B5 D6 .
-    | E6 . C6 . G5 . E5 . | C6 . A5 . E5 . C5 . | A4 C5 F5 A5 B4 D5 G5 B5 | C6 . G5 . E5 . C5 .`,
-};
-const ENDING: Tune = {
-  chords: 'G C F C Am Dm G C',
-  notes: `D5 . G5 . B5 . G5 . | E5 . G5 . C6 . . . | C5 . F5 . A5 . F5 . | E5 . G5 . C6 . . .
-    | A5 . E5 . C5 . E5 . | F5 . D5 . A4 . D5 . | G5 . F5 . D5 . B4 . | C5 . . G4 C5 . . .`,
-};
-
-export const SONG: Section[] = [
-  { ...INTRO, lead: 'bells', strum: 1, drums: 1 },
-  { ...VERSE, lead: 'marimba', strum: 1, drums: 1 },
-  { ...VERSE_HIGH, lead: 'marimba', strum: 2, drums: 2 },
-  { ...CHORUS, lead: 'whistle', strum: 2, drums: 2, answer: true },
-  { ...VERSE_HIGH, lead: 'bells', strum: 1, drums: 2 },
-  { ...BRIDGE, lead: 'whistle', strum: 1, drums: 1, answer: true },
-  { ...CHORUS, lead: 'marimba', strum: 2, drums: 2 },
-  { ...WORKSHOP, lead: 'marimba', strum: 0, drums: 3 },
-  { ...VERSE_HIGH, lead: 'whistle', strum: 2, drums: 2, up: 2 },
-  { ...SOLO, lead: 'bells', strum: 1, drums: 2, up: 2 },
-  { ...CHORUS, lead: 'whistle', strum: 2, drums: 2, answer: true, up: 2 },
-  { ...VERSE_HIGH, lead: 'marimba', strum: 2, drums: 2, up: 2 },
-  { ...ENDING, lead: 'bells', strum: 1, drums: 1 },
-];
-
-/** Basso, basso alternato, poi le quattro corde dell'ukulele. */
-const CHORDS: Record<string, number[]> = {
-  C: [48, 43, 60, 64, 67, 72], F: [41, 48, 60, 65, 69, 72], G: [43, 50, 59, 62, 67, 71], Am: [45, 40, 60, 64, 69, 72],
-  Em: [52, 47, 59, 64, 67, 71], Dm: [50, 45, 62, 65, 69, 74], A7: [45, 52, 61, 64, 67, 69],
-};
-const SEMITONE: Record<string, number> = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
-const midi = (s: string) => 12 * (Number(s[1]) + 1) + SEMITONE[s[0]];
-
-export interface Bar {
-  section: Section;
-  /** Battuta dentro la sezione, e se è l'ultima. */
-  index: number;
-  last: boolean;
-  /** L'accordo della prima e della seconda metà. */
-  chords: [number[], number[]];
-  notes: string[];
-}
-export const BARS: Bar[] = SONG.flatMap((section) => {
-  const chords = section.chords.split(/\s+/);
-  return section.notes.split('|').map((b, index, all) => {
-    const [first, second = first] = (chords[index] ?? '').split('/');
-    return { section, index, last: index === all.length - 1, chords: [CHORDS[first], CHORDS[second]] as [number[], number[]], notes: b.trim().split(/\s+/) };
-  });
-});
-
-/** Durata di una croma, a 120 battiti al minuto. */
-export const STEP = 60 / 120 / 2;
-export const SONG_SECONDS = BARS.length * 8 * STEP;
+interface Voice { vol: number; attack: number; release: number; vibrato?: number; /** la nota si spegne da sola */ fade?: boolean }
 
 export class Music extends Synth {
+  mood: Mood = 'play';
+  /** quello che si sente adesso: una domanda aspetta la fine della battuta, le prove no */
+  private now: Mood = 'play';
+  /** la canzone che si sente adesso */
+  song: SongId = 'officina';
+  private list: SongId[] = ['officina'];
+  private next: SongId[] | null = null;
+  private place: Place = { n: 0, bar: 0 };
+  private places = new Map<string, Place>();
+  /** quante volte ogni canzone è già arrivata in fondo */
+  private plays = new Map<SongId, number>();
+  private i = 0;
+  private roll = 0;
+  private bus: GainNode;
   private strings = new Map<number, { buffer: AudioBuffer; rate: number }>();
+  private waves = new Map<keyof typeof WAVES, PeriodicWave>();
 
-  /** Suona la croma numero `beat`. Dopo l'ultima la canzone ricomincia. */
-  step(beat: number, grid: number) {
-    const bar = BARS[Math.floor(beat / 8) % BARS.length], i = beat % 8, s = bar.section, up = s.up ?? 0;
-    const at = grid + (i % 2) * STEP * 0.16; // le crome pari arrivano un po' dopo: è il dondolio
-    const [bass, low, ...chord] = bar.chords[i < 4 ? 0 : 1];
+  constructor(c: BaseAudioContext, out: AudioNode) {
+    const bus = c.createGain();
+    bus.connect(out);
+    super(c, bus);
+    this.bus = bus;
+  }
+
+  /** Da adesso si suona questa scaletta. Il cambio aspetta la fine della battuta. */
+  play(list: SongId[]) {
+    this.next = list.join() === this.list.join() ? null : list;
+  }
+  private change(list: SongId[]) {
+    // chi torna qui riprende da dove era: dalla parte dopo, se questa l'ha già sentita
+    const bars = BARS[this.song], now = bars[this.place.bar];
+    let from = this.place.bar - now.index;
+    if (now.index > 1) while (from < bars.length && bars[from].section === now.section) from++;
+    const stopped = from < bars.length ? { n: this.place.n, bar: from } : { n: (this.place.n + 1) % this.list.length, bar: 0 };
+    this.places.set(this.list.join(), stopped);
+    const place = this.places.get(list.join()) ?? { n: 0, bar: 0 };
+    // la stessa canzone in due scalette non ricomincia: va avanti
+    this.place = list[place.n] === this.song ? { n: place.n, bar: this.place.bar } : { ...place };
+    this.list = list;
+    this.next = null;
+  }
+
+  /** Suona la prossima croma e dice quanto dura. */
+  step(grid: number): number {
+    if (!this.i && this.next) this.change(this.next);
+    if (!this.i || this.mood === 'test' || this.now === 'test') this.now = this.mood;
+    this.song = this.list[this.place.n];
+    const bars = BARS[this.song], bar = bars[this.place.bar], size = bar.notes.length, step = stepOf(this.song);
+    if (!this.i) this.bus.gain.setTargetAtTime(SONGS[this.song].gain, grid, 0.03);
+    this.sound(bar, bars[(this.place.bar + 1) % bars.length], this.i, grid + (this.i % 2) * step * SONGS[this.song].swing, step);
+    if (++this.i === size) {
+      this.i = 0;
+      if (++this.place.bar === bars.length) {
+        this.plays.set(this.song, (this.plays.get(this.song) ?? 0) + 1);
+        this.place = { n: (this.place.n + 1) % this.list.length, bar: 0 };
+      }
+    }
+    return step;
+  }
+
+  private sound(bar: Bar, after: Bar, i: number, at: number, step: number) {
+    const s = bar.section, g = s.groove, up = s.up ?? 0, size = bar.notes.length;
+    const beat = bar.index * size + i, on = (pattern: string) => pattern[beat % pattern.length];
+    const half = i < size / 2 ? 0 : 1, [bass, low, ...chord] = bar.chords[half];
+    if (this.now !== 'test') this.roll = 0;
 
     // melodia
     const name = bar.notes[i];
     if (name !== '.' && name !== '-') {
       let long = 1;
       while (bar.notes[i + long] === '-') long++;
-      this.lead(s.lead, midi(name) + up, at, long * STEP);
+      this.lead(this.player(s.lead), midi(name) + up, at, long * step, step);
     }
     if (s.answer && i % 2 === 1) this.marimba(chord[[1, 2, 3, 2][i >> 1]] + up, at, 0.13);
 
-    // basso: uno-due, con una nota di spinta verso la battuta dopo
-    if (s !== SONG[0] || bar.index > 3) {
-      if (i === 0 || i === 4) this.bass((i && bar.chords[0] === bar.chords[1] ? low : bass) + up, at, STEP * 1.7);
-      if (i === 7 && s.drums > 1) this.bass(bass + up, at, STEP * 0.8, 0.6);
+    // basso
+    const b = on(g.bass);
+    if (b !== '.' && bar.index >= (s.late ?? 0)) {
+      const minor = chord.some((n) => (n - bass) % 12 === 3), next = after.chords[0][0];
+      const n = { r: bass, p: bass, l: half && bar.chords[0] !== bar.chords[1] ? bass : low, t: bass + (minor ? 3 : 4), f: bass + 7, o: bass + 12, a: next + (next > bass ? -1 : 1) }[b] ?? bass;
+      this.bass(n + up, at, step * (b === 'p' ? 0.8 : 1.7), b === 'p' ? 0.6 : 1);
     }
 
-    // ukulele: giù, giù-su, su-giù-su
-    if (s.strum === 2 && i !== 1 && i !== 4) this.strum(chord, up, at, i % 2 === 1, i % 2 ? 0.17 : 0.24);
-    if (s.strum === 1 && (i === 2 || i === 6 || i === 7)) this.strum(chord, up, at, i === 7, i === 7 ? 0.14 : 0.24);
+    // accompagnamento
+    const c = on(g.comp);
+    if (c !== '.') this.comp(g.hand, c, chord.map((n) => n + up), i, at, step);
 
-    this.drums(s.drums, bar, i, at);
+    this.beat(g, bar, i, at, step);
   }
 
-  private lead(who: Lead, n: number, at: number, dur: number) {
-    if (who === 'marimba') this.marimba(n, at, 0.46);
-    else if (who === 'bells') {
-      this.tone(hz(n), at, 0.7, 0.24);
-      this.tone(hz(n) * 2.76, at, 0.22, 0.07);
-      this.tone(hz(n) * 2, at, 0.35, 0.08);
-    } else {
-      const c = this.c, a = c.createOscillator(), g = c.createGain(), wave = c.createOscillator(), depth = c.createGain();
-      const end = at + Math.max(dur, STEP * 1.2);
-      a.frequency.setValueAtTime(hz(n) * 0.97, at);
-      a.frequency.exponentialRampToValueAtTime(hz(n), at + 0.05);
-      wave.frequency.value = 5.6;
-      depth.gain.setValueAtTime(0, at);
-      depth.gain.linearRampToValueAtTime(hz(n) * 0.008, end);
-      wave.connect(depth).connect(a.frequency);
-      g.gain.setValueAtTime(0.0001, at);
-      g.gain.linearRampToValueAtTime(0.17, at + 0.03);
-      g.gain.setValueAtTime(0.17, end - 0.08);
-      g.gain.linearRampToValueAtTime(0, end);
-      a.connect(g).connect(this.out);
-      for (const o of [a, wave]) {
-        o.start(at);
-        o.stop(end + 0.02);
-      }
-      this.tone(hz(n) * 2, at, 0.12, 0.03);
+  /** Alla ripetizione gli strumenti si scambiano: la stessa canzone non torna mai uguale subito. */
+  private player(who: Lead): Lead {
+    const all = SONGS[this.song].leads;
+    return all[(all.indexOf(who) + (this.plays.get(this.song) ?? 0)) % all.length];
+  }
+
+  // ---------- strumenti ----------
+  private lead(who: Lead, n: number, at: number, dur: number, step: number) {
+    const hold = Math.max(dur, step * 1.2);
+    switch (who) {
+      case 'marimba': return this.marimba(n, at, 0.46);
+      case 'bells':
+        this.tone(hz(n), at, 0.7, 0.24);
+        this.tone(hz(n) * 2.76, at, 0.22, 0.07);
+        this.tone(hz(n) * 2, at, 0.35, 0.08);
+        return;
+      case 'pizz':
+        this.pluck(n, at, 0.7);
+        this.tone(hz(n), at, 0.22, 0.2);
+        return;
+      case 'pan': // tamburo d'acciaio: l'ottava si sente quasi quanto la nota
+        this.tone(hz(n), at, 0.6, 0.4, { type: 'triangle' });
+        this.tone(hz(n) * 2.01, at, 0.42, 0.2);
+        this.tone(hz(n) * 3.02, at, 0.16, 0.06);
+        return;
+      case 'clarinet': return this.sing('clarinet', n, at, hold * 0.95, { vol: 0.16, attack: 0.03, release: 0.05, vibrato: 0.004 });
+      case 'organ':
+        this.knock(at, 3200, 0.05, 0.03);
+        return this.sing('organ', n, at, hold * 0.9, { vol: 0.165, attack: 0.018, release: 0.04, vibrato: 0.005 });
+      case 'chip': return this.sing('chip', n, at, Math.max(hold, step * 1.8), { vol: 0.2, attack: 0.004, release: 0.05, fade: true });
+      case 'brass':
+        this.sing('brass', n, at, hold * 0.95, { vol: 0.15, attack: 0.035, release: 0.06, vibrato: 0.004 });
+        return this.sing('brass', n - 12, at, hold * 0.95, { vol: 0.07, attack: 0.045, release: 0.06 });
+      case 'whistle': return this.whistle(n, at, hold);
+    }
+  }
+  private whistle(n: number, at: number, dur: number) {
+    const c = this.c, a = c.createOscillator(), g = c.createGain(), wave = c.createOscillator(), depth = c.createGain(), end = at + dur;
+    a.frequency.setValueAtTime(hz(n) * 0.97, at);
+    a.frequency.exponentialRampToValueAtTime(hz(n), at + 0.05);
+    wave.frequency.value = 5.6;
+    depth.gain.setValueAtTime(0, at);
+    depth.gain.linearRampToValueAtTime(hz(n) * 0.008, end);
+    wave.connect(depth).connect(a.frequency);
+    g.gain.setValueAtTime(0.0001, at);
+    g.gain.linearRampToValueAtTime(0.17, at + 0.03);
+    g.gain.setValueAtTime(0.17, end - 0.08);
+    g.gain.linearRampToValueAtTime(0, end);
+    a.connect(g).connect(this.out);
+    for (const o of [a, wave]) {
+      o.start(at);
+      o.stop(end + 0.02);
+    }
+    this.tone(hz(n) * 2, at, 0.12, 0.03);
+  }
+  /** Uno strumento che tiene la nota, con il timbro preso da WAVES. */
+  private sing(kind: keyof typeof WAVES, n: number, at: number, dur: number, v: Voice) {
+    const c = this.c, a = c.createOscillator(), g = c.createGain(), end = at + dur, full = Math.min(at + v.attack, end);
+    let wave = this.waves.get(kind);
+    if (!wave) this.waves.set(kind, (wave = c.createPeriodicWave(new Float32Array(WAVES[kind].length + 1), Float32Array.of(0, ...WAVES[kind]))));
+    a.setPeriodicWave(wave);
+    a.frequency.setValueAtTime(hz(n), at);
+    g.gain.setValueAtTime(0.0001, at);
+    g.gain.linearRampToValueAtTime(v.vol, full);
+    if (v.fade) g.gain.exponentialRampToValueAtTime(v.vol * 0.12, end);
+    else g.gain.setValueAtTime(v.vol, Math.max(full, end - v.release));
+    g.gain.linearRampToValueAtTime(0, end + (v.fade ? v.release : 0));
+    a.connect(g).connect(this.out);
+    a.start(at);
+    a.stop(end + v.release + 0.02);
+    if (v.vibrato && dur > 0.3) {
+      const w = c.createOscillator(), depth = c.createGain();
+      w.frequency.value = 5.4;
+      depth.gain.setValueAtTime(0, at + 0.12);
+      depth.gain.linearRampToValueAtTime(hz(n) * v.vibrato, end);
+      w.connect(depth).connect(a.frequency);
+      w.start(at);
+      w.stop(end + 0.02);
     }
   }
   private bass(n: number, at: number, dur: number, soft = 1) {
@@ -171,9 +191,21 @@ export class Music extends Synth {
     this.tone(hz(n) * 2, at, dur * 0.5, 0.12 * soft, { type: 'triangle' });
   }
 
-  private strum(chord: number[], up: number, at: number, upward: boolean, vol: number) {
-    const notes = upward ? [...chord].reverse().slice(0, 3) : chord;
-    notes.forEach((n, k) => this.pluck(n + up, at + k * 0.011, vol));
+  private comp(hand: Groove['hand'], how: string, chord: number[], i: number, at: number, step: number) {
+    if (how === '*') {
+      // due note per croma, su e giù per l'accordo
+      for (const k of [0, 1]) this.sing('chip', chord[[0, 2, 1, 3][(i * 2 + k) % 4]] + (i % 4 === 3 ? 12 : 0), at + (k * step) / 2, step * 0.45, { vol: 0.055, attack: 0.004, release: 0.02, fade: true });
+      return;
+    }
+    if (how !== 'x') {
+      const upward = how !== 'd', notes = upward ? [...chord].reverse().slice(0, 3) : chord;
+      return notes.forEach((n, k) => this.pluck(n, at + k * 0.011, { d: 0.24, u: 0.17, v: 0.14 }[how]!));
+    }
+    for (const n of chord.slice(1)) {
+      if (hand === 'organ') this.sing('organ', n, at, step * 0.8, { vol: 0.05, attack: 0.01, release: 0.04 });
+      else if (hand === 'horn') this.sing('brass', n, at, step * 0.8, { vol: 0.045, attack: 0.015, release: 0.05 });
+      else this.pluck(n, at, 0.2);
+    }
   }
   /** Corda pizzicata: un soffio di rumore che gira in tondo e si smorza (Karplus-Strong). */
   private pluck(n: number, at: number, vol: number) {
@@ -199,22 +231,50 @@ export class Music extends Synth {
     a.stop(at + 0.7);
   }
 
-  private drums(kind: 1 | 2 | 3, bar: Bar, i: number, at: number) {
-    this.knock(at, 6500, i % 4 === 2 ? 0.2 : 0.1, 0.05); // sonagli
-    if (kind > 1) {
-      if (i === 0 || i === 4) this.tone(130, at, 0.16, 0.6, { to: 48 });
-      if (i === 2 || i === 6) this.knock(at, 1700, 0.42, 0.11);
+  // ---------- ritmo ----------
+  private beat(g: Groove, bar: Bar, i: number, at: number, step: number) {
+    const size = bar.notes.length;
+    if (this.now === 'test') {
+      // la macchina fa le prove: una rullata che cresce
+      const v = Math.min(0.9, 0.35 + 0.03 * this.roll++);
+      for (const k of [0, 0.5]) this.hit('snare', at + k * step, (k ? 0.6 : i % 4 ? 0.85 : 1.2) * v);
+      if (i % 4 === 0) this.hit('kick', at, v);
+      return;
     }
-    // legnetti: un tocco nel giro, e una rullata prima di cambiare parte
-    if (bar.last ? i > 4 : i === 3 && bar.index % 2 === 1) this.wood(at, i % 2 ? 1050 : 820);
-    // martello, chiave inglese e incudine rispondono alla marimba
-    if (kind === 3 && bar.index % 2 === 1 && !bar.last) {
+    if (this.now === 'think') {
+      // tic, tac: c'è una domanda, e i tamburi aspettano
+      if (i % 2 === 0) this.hit('block', at, i % 4 ? 0.79 : 1.2);
+      this.hit('shaker', at, i % 2 ? 0.6 : 1.2);
+      return;
+    }
+    for (const [d, pattern] of Object.entries(g.drums) as [Drum, string][]) {
+      const v = pattern[(bar.index * size + i) % pattern.length];
+      if (v !== '.') this.hit(d, at, Number(v) / 4);
+    }
+    if (g.wood && (bar.last ? i > 4 : i === 3 && bar.index % 2 === 1)) this.wood(at, i % 2 ? 1050 : 820);
+    if (g.tools && bar.index % 2 === 1 && !bar.last) {
       if (i === 0 || i === 2 || i === 3) this.wood(at, 640 + i * 130);
-      if (i === 4 || i === 6) for (const [m, v] of [[1, 0.16], [2.4, 0.09], [3.9, 0.05]]) this.tone((i === 4 ? 1568 : 2093) * m, at, 0.3, v);
+      if (i === 4 || i === 6) this.anvil(at, i === 4 ? 1568 : 2093, 1);
     }
   }
-  private wood(at: number, f: number) {
-    this.tone(f, at, 0.07, 0.24, { to: f * 0.8 });
-    this.knock(at, f * 2, 0.16, 0.03);
+  private hit(d: Drum, at: number, v: number) {
+    switch (d) {
+      case 'hat': return this.knock(at, 6500, 0.1 * v, 0.05); // sonagli
+      case 'kick': return this.tone(130, at, 0.16, 0.6 * v, { to: 48 });
+      case 'snare': return this.knock(at, 1700, 0.42 * v, 0.11);
+      case 'snap': this.knock(at, 2500, 0.5 * v, 0.045); return this.knock(at + 0.012, 1500, 0.25 * v, 0.06);
+      case 'shaker': return this.knock(at, 8200, 0.13 * v, 0.045);
+      case 'cymbal': return this.knock(at, 7200, 0.22 * v, 0.24);
+      case 'block': return this.wood(at, v < 0.8 ? 820 : 1050, v);
+      case 'conga': return this.tone(250, at, 0.14, 0.3 * v, { to: 170 });
+      case 'anvil': return this.anvil(at, 2093, v);
+    }
+  }
+  private anvil(at: number, f: number, v: number) {
+    for (const [m, x] of [[1, 0.16], [2.4, 0.09], [3.9, 0.05]]) this.tone(f * m, at, 0.3, x * v);
+  }
+  private wood(at: number, f: number, v = 1) {
+    this.tone(f, at, 0.07, 0.24 * v, { to: f * 0.8 });
+    this.knock(at, f * 2, 0.16 * v, 0.03);
   }
 }

@@ -2,7 +2,9 @@
 import type { Piece } from '../game/circuit';
 import type { GameEvent } from '../game/game.svelte';
 import type { View } from '../game/view';
-import { Music, STEP } from './music';
+import { HOME, type Mood } from './moments';
+import { Music } from './music';
+import type { SongId } from './songs';
 import { hz, Synth } from './synth';
 
 const MUSIC_VOLUME = 0.14;
@@ -15,10 +17,11 @@ export class Sound {
   private music!: Music;
   private tune!: GainNode;
   private timer = 0;
-  private beat = 0;
   private when = 0;
   private bellTimer = 0;
   private wail = false;
+  private list = HOME;
+  private mood: Mood = 'play';
   musicOn = true;
   soundOn = true;
 
@@ -36,6 +39,7 @@ export class Sound {
       this.tune.gain.value = 0;
       this.tune.connect(master);
       this.music = new Music(c, this.tune);
+      this.follow();
     }
     void this.ctx.resume();
     this.refresh();
@@ -45,6 +49,25 @@ export class Sound {
     this.soundOn = sound;
     this.refresh();
   }
+  /** Dove siamo e che cosa sta succedendo. Fuori dai livelli (null) continua la canzone che c'era. */
+  moment(list: SongId[] | null, mood: Mood) {
+    this.list = list ?? this.list;
+    this.mood = mood;
+    this.follow();
+  }
+  private follow() {
+    if (!this.ctx) return;
+    this.music.play(this.list);
+    this.music.mood = this.mood;
+  }
+  /** Durante una fanfara la musica si fa da parte. */
+  private duck(seconds: number) {
+    if (!this.musicOn) return;
+    const t = this.ctx!.currentTime, g = this.tune.gain;
+    g.cancelScheduledValues(t);
+    g.setTargetAtTime(MUSIC_VOLUME * 0.3, t, 0.04);
+    g.setTargetAtTime(MUSIC_VOLUME, t + seconds, 0.3);
+  }
   pause(hidden: boolean) {
     if (!this.ctx) return;
     if (hidden) void this.ctx.suspend();
@@ -53,11 +76,14 @@ export class Sound {
   private refresh() {
     const c = this.ctx;
     if (!c) return;
-    this.tune.gain.setTargetAtTime(this.musicOn ? MUSIC_VOLUME : 0, c.currentTime, 0.4);
     if (this.musicOn && !this.timer) {
+      this.tune.gain.cancelScheduledValues(c.currentTime);
+      this.tune.gain.setTargetAtTime(MUSIC_VOLUME, c.currentTime, 0.4);
       this.when = c.currentTime + 0.15;
       this.timer = window.setInterval(() => this.schedule(), 90);
     } else if (!this.musicOn && this.timer) {
+      this.tune.gain.cancelScheduledValues(c.currentTime);
+      this.tune.gain.setTargetAtTime(0, c.currentTime, 0.4);
       clearInterval(this.timer);
       this.timer = 0;
     }
@@ -67,7 +93,7 @@ export class Sound {
   private schedule() {
     const now = this.ctx!.currentTime;
     if (this.when < now) this.when = now + 0.1;
-    for (; this.when < now + 0.35; this.when += STEP) this.music.step(this.beat++, this.when);
+    while (this.when < now + 0.35) this.when += this.music.step(this.when);
   }
 
   // ---------- effetti ----------
@@ -94,9 +120,10 @@ export class Sound {
       case 'right': this.fx.marimba(76, t, 0.4); this.fx.marimba(83, t + 0.11, 0.4); break;
       case 'wrong': this.fx.tone(hz(60), t, 0.22, 0.26, { type: 'triangle' }); this.fx.tone(hz(57), t + 0.17, 0.32, 0.26, { type: 'triangle' }); break;
       case 'star': [84, 88, 91].forEach((n, i) => this.fx.marimba(n, t + 0.18 + i * 0.07, 0.24)); break;
-      case 'win': [67, 72, 76, 79].forEach((n, i) => this.fx.marimba(n, t + 0.05 + i * 0.085, 0.4)); break;
-      case 'level': [60, 64, 67, 72, 76, 79, 84].forEach((n, i) => this.fx.marimba(n, t + 0.05 + i * 0.085, 0.42)); break;
+      case 'win': this.duck(0.7); [67, 72, 76, 79].forEach((n, i) => this.fx.marimba(n, t + 0.05 + i * 0.085, 0.4)); break;
+      case 'level': this.duck(1); [60, 64, 67, 72, 76, 79, 84].forEach((n, i) => this.fx.marimba(n, t + 0.05 + i * 0.085, 0.42)); break;
       case 'chapter':
+        this.duck(2.2);
         [60, 64, 67, 72, 67, 72, 76, 79, 76, 79, 84, 88].forEach((n, i) => this.fx.marimba(n, t + 0.05 + i * 0.1, 0.42));
         for (const n of [60, 67, 72, 76, 84]) this.fx.marimba(n, t + 1.35, 0.4);
         break;

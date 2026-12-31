@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
   import { Sound } from './audio/audio';
+  import { moodOf, playlist } from './audio/moments';
   import type { Piece } from './game/circuit';
   import { Game, levelIndex } from './game/game.svelte';
   import type { View } from './game/view';
@@ -84,6 +85,9 @@
     untrack(() => sound.watch(playing && last?.key !== 'demo' ? last : null, v));
     last = v;
   });
+
+  // ogni capitolo ha le sue canzoni; sulla mappa continua quella che c'era
+  $effect(() => sound.moment(game.screen === 'play' ? playlist(game.cur) : null, moodOf(game)));
 
   $effect(() => {
     if (stage) stage.paused = game.screen === 'map' || game.screen === 'notes';
