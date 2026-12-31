@@ -41,8 +41,10 @@ export class Lever {
     this.stick.rotation.x = -a;
     this.letter.position.set(0, Math.sin(a) * 1.02 - 0.1, 0.16 + Math.cos(a) * 1.02 + 0.38);
   }
-  set(on: Bit, label: string[], instant: boolean) {
+  /** beside: il nome sta di fianco alla leva invece che sotto */
+  set(on: Bit, label: string[], instant: boolean, beside = false) {
     this.name.text(label.join('\n'));
+    this.name.position.set(beside ? 1.5 : 0, beside ? 0 : -1.36, 0.05);
     const from = this.angle, to = on ? 0.85 : -0.85;
     if (Math.abs(from - to) < 0.001) return;
     if (instant) this.pose(to);
@@ -213,6 +215,31 @@ export class Pin {
     this.cap.material = signal(v);
     this.digit.text(digits ? (v === null ? '?' : String(v)) : '', v ? C.ink : '#ffffff');
     this.ring.visible = hot;
+  }
+}
+/** Al posto del filo di una leva: la bandierina con la sua lettera, e un pezzetto di filo che dice se porta corrente. */
+export class Flag {
+  group = new THREE.Group();
+  private body = new THREE.Group();
+  private tail: THREE.Mesh;
+  constructor(letter: string, tw: Tweens, instant: boolean) {
+    const tip = new THREE.Shape([[-0.36, 0.32], [0.24, 0.32], [0.5, 0], [0.24, -0.32], [-0.36, -0.32]].map(([x, y]) => new THREE.Vector2(x, y)));
+    const cloth = mesh(new THREE.ExtrudeGeometry(tip, { depth: 0.12, bevelSize: 0.04, bevelThickness: 0.03, bevelSegments: 3 }), mat(LEVER_COLORS[letter === 'A' ? 0 : 1], { rough: 0.45 }), 0, 0, -0.03);
+    const name = new Label(0.62, 0.62, 118).text(letter);
+    name.position.set(-0.04, 0, 0.15);
+    this.tail = rod(V(0.4, 0, 0.03), V(0.9, 0, 0.03), 0.1, signal(0));
+    this.body.add(cloth, name, this.tail);
+    this.group.add(this.body);
+    // nasce dal morsetto a cui è attaccata
+    if (!instant) tw.run(0.35, (k) => {
+      this.body.scale.setScalar(Math.max(0.001, k));
+      this.body.position.x = 0.8 * (1 - k);
+    }, { ease: ease.back });
+  }
+  set(at: XY, scale: number, lift: number, v: Bit | null) {
+    this.group.position.set(at[0], at[1], lift);
+    this.group.scale.set(scale, scale, 1);
+    this.tail.material = signal(v);
   }
 }
 function chip(letter: string) {

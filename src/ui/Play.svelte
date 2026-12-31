@@ -13,12 +13,14 @@
   import Star from './Star.svelte';
   import { Cues, FADE } from './cues.svelte';
 
-  let { game, thumbs, controls, onhole, ondrag, onsay, oncall }: {
+  let { game, thumbs, controls, onhole, ondrag, ontidy, onsay, oncall }: {
     game: Game;
     thumbs: Record<Piece, string>;
     controls: import('svelte').Snippet;
     onhole: (r: Rect) => void;
     ondrag: (g: Piece, e: PointerEvent) => void;
+    /** rimette in ordine i pezzi sul banco */
+    ontidy: () => void;
     onsay: () => void;
     /** «tocca a te», per le cose che stanno sul banco */
     oncall: (t: Turn, strong: boolean) => void;
@@ -32,6 +34,8 @@
   const phone = $derived(upright.current || lying.current);
   /** sui telefoni il quaderno è un taccuino piccolo, e si apre in grande solo quando serve: lo spazio è del banco */
   const folded = $derived(slim.current || lying.current);
+  /** sul telefono, dove si costruisce da zero, il banco si prende tutto lo spazio che c'è (vedi `band` in layout.ts) */
+  const wide = $derived(folded && game.loose);
 
   let hole: HTMLDivElement, air: HTMLDivElement;
   /** sul telefono il banco è largo quanto lo schermo: lo spazio che avanza sopra è per le risposte, così non lo coprono */
@@ -41,7 +45,8 @@
   $effect(() => {
     const report = () => {
       const a = air.getBoundingClientRect();
-      room = slim.current ? Math.round(Math.max(0, Math.min(76, a.height - a.width * 0.8))) : 0;
+      // dove il banco si prende tutto, resta solo il posto per il pomello delle leve quando sono su
+      room = !slim.current ? 0 : wide ? 12 : Math.round(Math.max(0, Math.min(76, a.height - a.width * 0.8)));
       hole.style.marginTop = room + 'px';
       const r = hole.getBoundingClientRect();
       floor = r.bottom;
@@ -181,7 +186,7 @@
   </div>
 {/snippet}
 
-<div class={{ play: true, boxed: game.boxed }} bind:this={root} style:--floor="{floor}px" style:--note="{[148, 168, 196][+(game.columns.length > 5) + +(game.columns.length > 7)]}px">
+<div class={{ play: true, boxed: game.boxed, wide }} bind:this={root} style:--floor="{floor}px" style:--note="{[148, 168, 196][+(game.columns.length > 5) + +(game.columns.length > 7)]}px">
   <!-- la scheda di lavoro: che cosa c'è da fare, sempre qui -->
   <section class={{ order: true, done: game.finished }} bind:this={order}>
     <div class="text">
@@ -215,7 +220,7 @@
       <div class="toast" out:fade={{ duration: FADE }}>{#each cues.stars as t}<span><Star on={true} size={34} /><i>Stella presa!<b>{t}</b></i></span>{/each}</div>
     {/if}
     <!-- le risposte stanno appena sotto la scheda; in basso se quello di cui parlano sta in alto -->
-    <div class={{ talk: true, low: said?.low && room < 56, count: game.counting, aside: pressing }} role="status">
+    <div class={{ talk: true, low: wide || (said?.low && room < 56), count: game.counting, aside: pressing }} role="status">
       {#if said}
         {#key said.tone === 'calm' ? 'calm' : said.n + said.text}
           <button class={['bubble', said.tone]} onclick={() => cues.close()}>
@@ -251,6 +256,9 @@
       {/if}
     </section>
   {/if}
+
+  <!-- non sta tra i pulsanti in basso: con l'indizio e «Ricomincia» sarebbero sei in fila -->
+  {#if wide && game.phase === 'try' && game.parts.length > 1 && game.wires.length}<button class="tidy" disabled={game.busy || !!game.slow || !game.editable} onclick={ontidy}><Icon name="tidy" />Riordina</button>{/if}
 
   <div class="side">
     {#if !folded || opened}<aside><Notebook {game} {thumbs} /></aside>{/if}
@@ -353,6 +361,11 @@
   .actions .wait { background: linear-gradient(var(--on) 0 0) 0 0 / 100% 100% no-repeat #fff3b8; animation: fill var(--wait) linear; }
   @keyframes fill { from { background-size: 0% 100%; } }
 
+  /* rimette in ordine il banco: sta attaccato al banco, accanto all'etichetta della cassetta */
+  .tidy { display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 14px; padding: 2px 12px; }
+  .tidy :global(svg) { width: 18px; height: 18px; }
+  .tidy:disabled { opacity: 1; background: #d9cdb8; color: #2a1a1273; }
+
   /* il taccuino dei telefoni: piccolo, sempre in vista; un tocco lo apre in grande */
   .peek { position: relative; padding: 3px 3px 3px 14px; background: radial-gradient(circle, var(--wood) 2.6px, #0000 3.1px) 2px 3px / 9px 15px repeat-y, var(--paper2); border-radius: 5px 11px 11px 5px; box-shadow: 0 3px 0 var(--edge), 0 5px 10px #1a0c0433; }
   .peek.shut { display: grid; place-items: center; min-height: calc(var(--rows) * 24px + 22px); padding-right: 8px; }
@@ -436,11 +449,18 @@
     .peek.shut { width: 118px; }
     aside { position: absolute; z-index: 6; left: 0; right: 0; top: calc(52px + var(--safe-t)); max-height: calc(var(--floor) - 58px - var(--safe-t)); margin: 0; animation: drop 0.2s ease-out; }
     .box { margin-top: 8px; }
+    .wide .mean { display: none; }
+    .wide .tray button { padding: 4px 3px 7px; }
+    .wide .box { margin-top: 15px; }
+    .tidy { grid-area: box; align-self: start; justify-self: end; z-index: 3; position: relative; top: -5px; margin-right: 10px; min-height: 34px; }
+    .tidy::after { content: ''; position: absolute; inset: -8px -8px -3px; }
   }
   @media (min-width: 360px) and (max-width: 599px) and (min-height: 521px) { .actions .main { white-space: nowrap; } }
   @media (max-width: 599px) and (min-height: 521px) and (max-height: 699px) {
     .task { font-size: 15px; }
     .box { margin-top: 2px; padding: 6px 6px 9px; border-radius: 12px; }
+    .wide .box { margin-top: 22px; }
+    .tidy { top: -6px; min-height: 32px; }
     h3 { display: none; }
     .tray img { width: 58px; }
     .actions button, .actions .main { min-height: 46px; }
@@ -498,6 +518,18 @@
     .actions button :global(svg) { width: 17px; height: 17px; }
     .actions .main { flex-direction: row; gap: 6px; min-height: 46px; font-size: 15.5px; border-radius: 13px; box-shadow: 0 4px 0 #b77e06; }
     .actions .main :global(svg) { width: 20px; height: 20px; }
+  }
+  /* dove si costruisce da zero l'obiettivo sta sotto il taccuino: il banco arriva fino in cima */
+  @media (max-height: 520px) and (orientation: landscape) {
+    .wide { grid-template: 'nav hole book' auto 'box hole book' auto 'box hole order' auto 'box hole .' minmax(0, 1fr) 'act hole tidy' auto / 168px minmax(0, 1fr) var(--note); }
+    .tidy { grid-area: tidy; align-self: end; justify-self: end; width: 148px; max-width: 100%; min-height: 46px; margin-bottom: 3px; }
+    .wide .order { margin-top: 2px; padding: 7px 9px 9px; }
+    .wide .task { font-size: 13.5px; }
+    /* la colonna è stretta: il campo del nome va a capo e il timbro sta a cavallo del bordo, senza togliere posto al testo */
+    .wide .order { display: block; }
+    .wide label { flex-wrap: wrap; gap: 3px 8px; margin-top: 6px; }
+    .wide input { flex: 1 1 100%; }
+    .wide .stamp { position: absolute; right: 8px; bottom: -27px; background: #fffdf6; }
   }
   @media (max-height: 369px) and (orientation: landscape) {
     h3 { display: none; }

@@ -596,6 +596,24 @@ export class Game {
     this.keep();
     this.store();
   }
+  /** Il banco ha fatto posto a pezzi che si coprivano: non è una mossa di chi gioca, quindi Annulla non la vede. */
+  spread(at: Map<string, { x: number; y: number }>) {
+    if (!this.loose) return;
+    for (const p of this.parts) Object.assign(p, at.get(p.id));
+    this.keep();
+    this.store();
+  }
+  /** «Riordina»: i pezzi cambiano posto, i collegamenti no, quindi le prove già fatte valgono ancora. */
+  arrange(at: Map<string, { x: number; y: number }>) {
+    if (!this.loose || !this.editable) return;
+    this.selected = this.pending = null;
+    if (!this.parts.some((p) => at.has(p.id) && Math.hypot(at.get(p.id)!.x - p.x, at.get(p.id)!.y - p.y) > 0.02)) return this.say('calm', 'I pezzi sono già in ordine.');
+    this.remember();
+    for (const p of this.parts) Object.assign(p, at.get(p.id));
+    this.emit('place');
+    this.keep();
+    this.store();
+  }
   removePart(id: string) {
     if (!this.loose || !this.editable) return;
     this.remember();
@@ -608,11 +626,15 @@ export class Game {
     if (this.busy || !this.editable) return;
     const h = this.history.pop();
     if (!h) return;
-    const c = JSON.parse(h) as Circuit;
+    const c = JSON.parse(h) as Circuit, what = (c: Circuit) => JSON.stringify([c.parts.map((p) => [p.id, p.type, p.turned]), c.wires]);
+    const moved = what(c) === what(this); // cambia solo il posto dei pezzi: la macchina è la stessa
     this.parts = c.parts;
     this.wires = c.wires;
     this.emit('cut');
-    this.edited();
+    if (!moved) return this.edited();
+    this.selected = this.pending = null;
+    this.keep();
+    this.store();
   }
 
   probe(id: string) {

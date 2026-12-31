@@ -38,6 +38,7 @@
         select: (id) => (id ? game.select(id) : ((game.selected = null), (game.pending = null))),
         removeSelected: () => game.removeSelected(),
         movePart: (id, x, y) => game.movePart(id, x, y),
+        spread: (at) => game.spread(at),
         removePart: (id) => game.removePart(id),
         place: (g, at) => game.place(g, at),
         drag: (w) => sound.play(w),
@@ -177,7 +178,7 @@
   {:else if game.screen === 'map'}
     <LevelMap {game} {thumbs} {pictures} {controls} />
   {:else}
-    <Play {game} {thumbs} {controls} onhole={hole} ondrag={(g, e) => stage?.dragFromTray(g, e)} onsay={() => sound.play('say')} oncall={(t, strong) => stage?.beckon(t, strong)} />
+    <Play {game} {thumbs} {controls} onhole={hole} ondrag={(g, e) => stage?.dragFromTray(g, e)} ontidy={() => stage && game.arrange(stage.tidy())} onsay={() => sound.play('say')} oncall={(t, strong) => stage?.beckon(t, strong)} />
     {#if earned}<img class="earned" src={thumbs[earned.gate]} alt="" {@attach fly} />{/if}
   {/if}
 {/if}

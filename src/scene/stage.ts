@@ -3,13 +3,14 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { ALL_COMPS, ALL_GATES, isElectric, isGate, isOutput, partOf, wireId, type Bit, type Piece } from '../game/circuit';
 import type { Turn } from '../game/game.svelte';
 import { TWIN_LAMP, type View } from '../game/view';
-import { route, type Track } from './route';
-import { Bead, Bridges, Lever, PartActor, Pin, Plate, WIRE_Z, WireActor, crate, ping, type Flow } from './actors';
+import type { Track } from './route';
+import { Bead, Bridges, Flag, Lever, PartActor, Pin, Plate, WIRE_Z, WireActor, crate, ping, type Flow } from './actors';
 import { battery, legs, still } from './components';
 import { C, GATE_COLOR, Label, PITCH, Tweens, box, disc, dispose, ease, gateShape, holesTexture, planksTexture, mat, mesh, reflect, rod, signal } from './kit';
-import { Layout, type XY } from './layout';
+import { Layout, PHONE, RAIL, type XY } from './layout';
 import { THINGS, type Thing } from './objects';
 import { SPREAD, scenery, solderer } from './scenery';
+import { tidy } from './tidy';
 
 export interface StageEvents {
   flip(i: number): void;
@@ -21,6 +22,8 @@ export interface StageEvents {
   select(id: string | null): void;
   removeSelected(): void;
   movePart(id: string, x: number, y: number): void;
+  /** pezzi finiti uno sull'altro: il posto libero più vicino */
+  spread(at: Map<string, { x: number; y: number }>): void;
   removePart(id: string): void;
   place(type: Piece, at: { x: number; y: number }): void;
   drag(what: 'pick' | 'snap'): void;
@@ -38,8 +41,10 @@ export interface Rect { x: number; y: number; w: number; h: number }
 
 /** by è il dito che trascina: gli altri, intanto, non contano. */
 type Drag = { by: number } & (
-  | { kind: 'wire'; from: string; detached: string | null; target: string | null; p: XY; start: XY; moved: boolean; origin: string; close: string[] }
-  | { kind: 'part'; id: string; off: XY; p: XY; start: XY; moved: boolean }
+  /** flag: si è toccata una bandierina, non un morsetto */
+  | { kind: 'wire'; from: string; detached: string | null; target: string | null; p: XY; start: XY; moved: boolean; origin: string; close: string[]; flag: string | null }
+  /** off: dal dito al centro del pezzo; grip: com'era quando lo si è preso */
+  | { kind: 'part'; id: string; off: XY; grip: XY; p: XY; start: XY; moved: boolean }
   | { kind: 'tray'; type: Piece; p: XY; start: XY; moved: boolean }
 );
 
@@ -47,9 +52,11 @@ const TILT = 0.44;
 /** Quanto lontano da un morsetto si può toccare: il dito è meno preciso del mouse. */
 const reach = (e: PointerEvent) => (e.pointerType === 'touch' ? 0.72 : 0.55);
 const BEADS = 360;
-/** Altezza delle strisce + e −, sopra e sotto la zona di lavoro. */
-const RAIL = 0.7;
+/** Per quanto si rivedono i fili di una leva appena mossa, in secondi. */
+const GLANCE = 1.3;
 const tmp = new THREE.Vector3();
+/** I punti del filo dove può stare la pallina, sul banco del telefono. */
+const ALONG = [0.5, 0.42, 0.58, 0.34, 0.66, 0.26, 0.74, 0.18, 0.82];
 /** dove può stare una pallina rispetto al suo filo, dal più vicino */
 const AROUND = [[0, 0], [0, 0.35], [0, -0.35], [0.5, 0], [-0.5, 0], [0, 0.65], [0, -0.65], [0.5, 0.5], [-0.5, 0.5], [0.5, -0.5], [-0.5, -0.5]];
 
@@ -76,6 +83,9 @@ export class Stage {
   private pins = new Map<string, Pin>();
   private wires = new Map<string, WireActor>();
   private beads = new Map<string, Bead>();
+  private flags = new Map<string, Flag>();
+  /** la leva di cui per un momento si rivedono i fili */
+  private shown = { from: '', till: 0 };
   private bridges: Bridges | null = null;
   private plates: Plate[] = [];
   private pila: THREE.Group | null = null;
@@ -292,9 +302,9 @@ export class Stage {
       this.sized = win;
       this.renderer.setSize(vw, vh, false);
     }
-    if (resized || fresh) this.layout.resize((h.w / h.h) * Math.cos(TILT));
+    if (resized || fresh) this.layout.resize((h.w / h.h) * Math.cos(TILT), matchMedia(PHONE).matches);
     this.frameBench(resized);
-    const sig = [this.layout.W, this.layout.LW].map((n) => n.toFixed(2)).join();
+    const sig = [this.layout.W, this.layout.H, this.layout.LW].map((n) => n.toFixed(2)).join();
     if (this.built === sig) return;
     this.built = sig;
     if (fresh) return;
@@ -370,11 +380,11 @@ export class Stage {
     // gli incastri con cui le breadboard si uniscono tra loro
     for (const y of [-0.32, 0, 0.32]) this.bench.add(box(0.3, 0.5, 0.42, plastic, l.W / 2 + 0.02, y * l.H, -0.32, 0.05));
     for (const x of [-0.3, 0.3]) this.bench.add(box(0.5, 0.3, 0.42, plastic, x * l.W, -l.H / 2 - 0.02, -0.32, 0.05));
-    // i fori dei lati, sotto le leve e sotto le lampade
-    const bw = l.right - l.left, bh = l.H - 2 * RAIL, rows = fit(bh);
+    // i fori della plastica chiara, sotto le leve e sotto le lampade
+    const bw = l.right - l.left, bh = l.top - l.bottom, mid = (l.top + l.bottom) / 2, rows = fit(l.band ? l.H - 0.3 : bh);
     strip('side', fit(l.W - 0.3), rows, 0, 0, 0.004);
     // le strisce + e −
-    for (const s of [-1, 1]) {
+    if (!l.band) for (const s of [-1, 1]) {
       const y = s * (l.H / 2 - RAIL / 2 - 0.03), cols = Math.floor((l.W - 1.1) / PITCH / 6) * 6;
       strip('rail', cols, 2, PITCH / 2, y, 0.004); // l'ultima colonna di ogni gruppo è vuota
       for (const [d, c, sign] of [[1, '#dd4a3a', '+'], [-1, '#3d7fd6', '−']] as const) {
@@ -389,13 +399,13 @@ export class Stage {
       }
     }
     // la zona di lavoro, con la scanalatura in mezzo
-    this.bench.add(box(bw + 0.16, bh + 0.02, 0.12, edge, l.left + bw / 2, 0, 0, 0.05));
-    const work = mesh(new THREE.PlaneGeometry(bw, bh - 0.14), mat(C.board, { rough: 0.75 }), l.left + bw / 2, 0, 0.062);
+    this.bench.add(box(bw + 0.16, bh + 0.02, 0.12, edge, l.left + bw / 2, mid, 0, 0.05));
+    const work = mesh(new THREE.PlaneGeometry(bw, bh - 0.14), mat(C.board, { rough: 0.75 }), l.left + bw / 2, mid, 0.062);
     work.castShadow = false;
     this.bench.add(work);
     const half = fit(bh / 2 - 0.22);
-    for (const s of [-1, 1]) strip('work', fit(bw - 0.1), half, l.left + bw / 2, s * (0.13 + (half * PITCH) / 2), 0.066);
-    const groove = box(bw, 0.13, 0.01, mat('#0c3f46', { rough: 0.8 }), l.left + bw / 2, 0, 0.064, 0.004);
+    for (const s of [-1, 1]) strip('work', fit(bw - 0.1), half, l.left + bw / 2, mid + s * (0.13 + (half * PITCH) / 2), 0.066);
+    const groove = box(bw, 0.13, 0.01, mat('#0c3f46', { rough: 0.8 }), l.left + bw / 2, mid, 0.064, 0.004);
     groove.castShadow = false;
     this.bench.add(groove);
     const start = (this.view?.key ?? 'demo') === 'demo';
@@ -410,25 +420,30 @@ export class Stage {
 
   // ---------- disegno dello stato ----------
   update(v: View) {
-    const fresh = v.key !== this.key;
+    const fresh = v.key !== this.key, old = fresh ? null : this.view, was = new Map(old?.parts.map((p) => [p.id, this.layout.part(p)]));
     this.stale = true;
     this.view = v;
     this.layout.view = v;
     if (this.hole.w < 40 || !this.built) return;
     const instant = fresh && this.change(v.key);
     const l = this.layout;
+    this.glide(v, was);
+    const apart = this.drag ? null : l.apart();
+    if (apart?.size) queueMicrotask(() => this.ev.spread(apart)); // prima del prossimo fotogramma
+    // una leva mossa a mano fa rivedere per un momento i suoi fili
+    v.levers.forEach((s, i) => old && l.band && v.editable && old.levers[i]?.on !== s.on && (this.shown = { from: 'AB'[i], till: this.time + GLANCE }));
 
     v.levers.forEach((s, i) => {
       if (!this.levers[i]) {
         this.levers[i] = new Lever(i, this.tw);
         this.deck.add(this.levers[i].group);
-        const y = l.lever(i)[1];
-        this.links[i] = rod(new THREE.Vector3(l.lever(i)[0] + 0.4, y, 0.2), new THREE.Vector3(l.pin('AB'[i])[0], y, 0.2), 0.09, signal(0));
+        const [x, y] = l.lever(i);
+        this.links[i] = rod(l.band ? new THREE.Vector3(x, y - 0.6, 0.2) : new THREE.Vector3(x + 0.4, y, 0.2), new THREE.Vector3(...l.pin('AB'[i]), 0.2), 0.09, signal(0));
         this.deck.add(this.links[i]);
       }
       this.levers[i].group.position.set(...l.lever(i), 0);
-      this.levers[i].group.scale.setScalar(l.narrow ? 0.98 : 1.08);
-      this.levers[i].set(s.on, s.label, instant);
+      this.levers[i].group.scale.setScalar(l.band ? 0.86 : l.narrow ? 0.98 : 1.08);
+      this.levers[i].set(s.on, s.label, instant, l.band);
       this.links[i].visible = v.scene === 'bench';
       this.links[i].material = signal(s.on);
     });
@@ -446,7 +461,7 @@ export class Stage {
       if (!a) {
         const holder = new THREE.Group();
         const thing = THINGS[s.kind](this.tw), ask = new Label(1.5, 1.5, 118).text('?');
-        const k = (l.narrow ? 0.82 : 1.08) * (s.size ?? (s.id === 'L1' ? 0.68 : s.id === 'L2' ? 0.86 : s.id === TWIN_LAMP ? 0.62 : 1));
+        const k = l.band ? 0.56 : (l.narrow ? 0.82 : 1.08) * (s.size ?? (s.id === 'L1' ? 0.68 : s.id === 'L2' ? 0.86 : s.id === TWIN_LAMP ? 0.62 : 1));
         thing.group.scale.setScalar(k);
         ask.position.set(0, 0.25 * k, 2);
         ask.renderOrder = 6;
@@ -459,7 +474,7 @@ export class Stage {
         this.deck.add(holder);
         this.lamps.set(s.id, (a = { thing, ask, holder }));
         if (!fresh) this.tw.run(0.45, (k) => holder.scale.setScalar(Math.max(0.001, k)), { key: holder, ease: ease.back });
-        const link = rod(new THREE.Vector3(l.pin(s.id)[0], y, 0.2), new THREE.Vector3(x - 0.5, y, 0.2), 0.09, signal(0));
+        const link = rod(new THREE.Vector3(...l.pin(s.id), 0.2), l.band ? new THREE.Vector3(x, y - (s.id === 'L' ? 1.38 : 1.14), 0.2) : new THREE.Vector3(x - 0.5, y, 0.2), 0.09, signal(0));
         this.lampLinks.set(s.id, link);
         this.deck.add(link);
       }
@@ -508,10 +523,11 @@ export class Stage {
 
     if (v.plates) {
       if (!this.plates.length) {
-        this.plates = [new Plate('leve su', Math.max(1.3, l.LW * 0.72), this.tw), new Plate(l.narrow ? 'dice' : 'la macchina dice', l.RW * 0.74, this.tw)];
+        this.plates = [new Plate('leve su', l.band ? 1.32 : Math.max(1.3, l.LW * 0.72), this.tw), new Plate(l.narrow ? 'dice' : 'la macchina dice', l.band ? 1.32 : l.RW * 0.74, this.tw)];
         const y = l.fromTop(0.845); // senza coprire la striscia di fori
         this.plates[0].group.position.set(l.left - l.LW / 2 + 0.14, y, 0);
         this.plates[1].group.position.set(l.right + l.RW / 2 - 0.13, y, 0);
+        if (l.band) this.plates.forEach((p, i) => p.group.position.set(-1.55 + i * 1.5, l.H / 2 - 1.02, 0)); // tra le leve e le lampade
         this.deck.add(...this.plates.map((p) => p.group));
         if (!instant) for (const p of this.plates) this.tw.run(0.45, (k) => p.group.scale.setScalar(Math.max(0.001, k)), { key: p.group, ease: ease.back });
       }
@@ -601,7 +617,7 @@ export class Stage {
     for (const a of this.levers) dispose(a.group);
     for (const m of [...this.links, ...this.lampLinks.values()]) dispose(m);
     for (const a of this.lamps.values()) dispose(a.holder);
-    for (const map of [this.parts, this.pins, this.wires, this.beads]) {
+    for (const map of [this.parts, this.pins, this.wires, this.beads, this.flags]) {
       for (const a of map.values()) dispose(a.group);
       map.clear();
     }
@@ -617,7 +633,9 @@ export class Stage {
     this.levers = [];
     this.links = [];
     this.plates = [];
-    for (const m of [this.parts, this.pins, this.wires, this.beads, this.lamps, this.lampLinks]) m.clear();
+    for (const m of [this.parts, this.pins, this.wires, this.beads, this.flags, this.lamps, this.lampLinks]) m.clear();
+    this.layout.shift.clear();
+    this.shown.from = '';
     this.bridges = null;
     this.pila = this.frameOf = null;
     this.temp.group.visible = false;
@@ -680,34 +698,79 @@ export class Stage {
         this.wires.set(id(w), (a = new WireActor(this.tw)));
         this.deck.add(a.group);
       }
-      // mentre si trascina un pezzo i suoi fili sono morbidi; quando si posa tornano appoggiati
-      const t = held && (partOf(w.from) === held || partOf(w.to) === held) ? null : tracks.get(id(w));
+      // mentre un pezzo si sposta i suoi fili sono morbidi; quando si posa tornano appoggiati
+      const t = this.layout.shift.size || held && (partOf(w.from) === held || partOf(w.to) === held) ? null : tracks.get(id(w));
       if (t) a.track(t);
       else a.shape(this.pinAt(w.from), this.pinAt(w.to), this.lift(w.from), this.lift(w.to));
       a.mark(many ? ({ A: C.leverA, B: C.leverB }[w.from] ?? null) : null);
       a.back = w.back;
       a.set(w.value, w.travel, w.selected);
-      a.group.visible = !(this.drag?.kind === 'wire' && this.drag.moved && this.drag.detached === id(w));
+      a.group.visible = !this.pulled(w) && (!this.layout.flagged(w) || w.selected || w.travel || w.from === v.pending || w.from === this.shown.from);
     }
+    this.drawFlags(list);
+  }
+  /** Il filo che si sta staccando dal suo morsetto. */
+  private pulled(w: { from: string; to: string }) {
+    return this.drag?.kind === 'wire' && this.drag.moved && this.drag.detached === wireId(w);
+  }
+  private drawFlags(list: View['wires']) {
+    const l = this.layout, on = list.filter((w) => l.flagged(w) && !this.pulled(w));
+    for (const [k, f] of this.flags)
+      if (!on.some((w) => wireId(w) === k)) {
+        dispose(f.group);
+        this.flags.delete(k);
+      }
+    for (const w of on) {
+      let f = this.flags.get(wireId(w));
+      if (!f) {
+        this.flags.set(wireId(w), (f = new Flag(w.from, this.tw, false)));
+        this.deck.add(f.group);
+      }
+      const [x, y] = this.pinAt(w.to), [a] = l.pin(w.to), [b] = l.flag(w.to);
+      f.set([x + b - a, y], l.partScale, this.lift(w.to), w.value);
+    }
+  }
+  /** Se cambiano posto più pezzi insieme, ci scivolano. */
+  private glide(v: View, was: Map<string, XY>) {
+    const l = this.layout, gap = new Map<string, XY>();
+    this.tw.finish('glide');
+    for (const p of v.parts) {
+      const a = was.get(p.id), b = l.part(p);
+      if (a && Math.hypot(a[0] - b[0], a[1] - b[1]) > 0.5) gap.set(p.id, [a[0] - b[0], a[1] - b[1]]);
+    }
+    if (gap.size < 2 || this.drag) return;
+    const step = (k: number) => {
+      for (const [id, [x, y]] of gap) l.shift.set(id, [x * (1 - k), y * (1 - k)]);
+    };
+    const draw = () => {
+      for (const p of this.view!.parts) this.parts.get(p.id)?.move(l.part(p), 0, true);
+      this.drawPins();
+      this.drawWires();
+      this.drawBeads();
+      this.placeCross();
+    };
+    step(0);
+    this.tw.run(0.5, (k) => {
+      step(k);
+      if (k) draw();
+    }, {
+      key: 'glide', ease: ease.inOut,
+      end: () => {
+        l.shift.clear();
+        draw();
+      },
+    });
+  }
+  /** Dove starebbero meglio i pezzi, con questi collegamenti. */
+  tidy() {
+    return tidy(this.layout);
   }
   private laid = { key: '', tracks: new Map<string, Track>() };
   /** Le strade dei fili appoggiati: si rifanno solo quando cambia qualcosa sul banco. */
   private tracks(list: View['wires']) {
-    const l = this.layout, v = this.view!;
-    const pins = l.pins().map((t) => ({ t, at: l.pin(t) }));
-    const key = [list.map(wireId).join(), l.W.toFixed(2), ...pins.map((p) => p.t + p.at.map((n) => n.toFixed(2)))].join('|');
-    if (key !== this.laid.key && list.length) {
-      const leads = list.map((w) => ({ id: wireId(w), net: w.from, a: l.pin(w.from), b: l.pin(w.to) }));
-      const out = (t: string) => t === 'P' || isOutput(t);
-      this.laid = {
-        key,
-        tracks: route(leads, {
-          boxes: v.parts.map((p) => ({ x: l.part(p)[0], y: l.part(p)[1], w: 1.02 * l.scaleOf(p.id), h: 0.72 * l.scaleOf(p.id) })),
-          pins: pins.map(({ t, at: [x, y] }) => ({ x, y, r: 0.4 * (t[0] === 'p' ? l.crowd : 1), dir: out(t) ? 1 : -1 })),
-          left: l.left - 0.2, right: l.right + 0.2, bottom: 0.45 - l.H / 2, top: l.H / 2 - 0.45, lane: 0.29, stub: 0.4 * l.crowd,
-        }),
-      };
-    }
+    const l = this.layout;
+    const key = [list.map(wireId).join(), l.W.toFixed(2), l.band, ...l.pins().map((t) => t + l.pin(t).map((n) => n.toFixed(2)))].join('|');
+    if (key !== this.laid.key && !l.shift.size) this.laid = { key, tracks: l.tracks(list) };
     return this.laid.tracks;
   }
   private beadPoint(id: string, placed: THREE.Vector3[]) {
@@ -726,18 +789,26 @@ export class Stage {
   /** Con tanti pezzi la pallina cerca vicino al suo filo il punto che copre meno morsetti, pezzi, palline e altri fili. */
   private freePoint(id: string, own: WireActor[], placed: THREE.Vector3[]) {
     const v = this.view!, l = this.layout, k = l.crowd, r = 0.42 * l.bead, s = l.partScale, best = { at: new THREE.Vector3(), tip: new THREE.Vector3() };
-    const pins = l.pins().map((x) => this.pinAt(x)), parts = v.parts.map((x) => l.part(x));
-    const others = [...this.wires].filter(([x]) => !x.startsWith(id + '>')).flatMap(([, w]) => [0.2, 0.35, 0.5, 0.65, 0.8].map((t) => w.curve.getPoint(t)));
+    const pins = l.pins().map((x) => this.pinAt(x)), parts = v.parts.map((x) => l.part(x)), flags = v.wires.filter((w) => l.flagged(w)).map((w) => l.flag(w.to));
+    const others = [...this.wires].filter(([x, w]) => !x.startsWith(id + '>') && w.group.visible).flatMap(([, w]) => [0.2, 0.35, 0.5, 0.65, 0.8].map((t) => w.curve.getPoint(t)));
     const hit = (need: number, x: number, y: number) => Math.max(0, need - Math.hypot(x, y)) / need;
     let least = Infinity;
     for (const w of own)
-      for (const t of [0.5, 0.4, 0.6, 0.3, 0.7])
+      for (const t of l.band ? ALONG : [0.5, 0.4, 0.6, 0.3, 0.7])
         for (const [dx, dy] of AROUND) {
           const tip = w.curve.getPoint(t), p = tip.clone().add(tmp.set(dx * k, dy * k, 0.12));
           if (Math.abs(p.y) > l.H / 2 - 0.6) continue;
           let cost = Math.abs(t - 0.5) * 0.4 + Math.hypot(dx, dy) * 0.5;
+          if (l.band) cost += 9 * (Math.max(0, p.y - l.top + 0.75) + Math.max(0, Math.abs(p.x) - l.W / 2 + 0.6)); // né sui comandi né oltre il bordo
           for (const [x, y] of pins) cost += 3 * hit(r + 0.2 * k, p.x - x, p.y - y);
           for (const [x, y] of parts) cost += 3 * hit(r, Math.max(0, Math.abs(p.x - x) - 0.62 * s), Math.max(0, Math.abs(p.y - y) - 0.5 * s));
+          if (l.band) {
+            // anche la lettera, in alto a destra della pallina, deve lasciar leggere cifre e bandierine
+            const cx = p.x + 0.38 * l.bead, cy = p.y + 0.38 * l.bead, c = 0.27 * l.bead;
+            const flag = (need: number, x: number, y: number) => hit(need, Math.max(0, Math.abs(x) - 0.4 * s), Math.max(0, Math.abs(y) - 0.32 * s));
+            for (const [x, y] of pins) cost += 3 * hit(c + 0.26 * k, cx - x, cy - y);
+            for (const [x, y] of flags) cost += 4 * (flag(1.2 * r, p.x - x, p.y - y) + flag(c, cx - x, cy - y));
+          }
           for (const q of placed) cost += 4 * hit(2.5 * r, p.x - q.x, p.y - q.y);
           for (const q of others) cost += 0.6 * hit(r, p.x - q.x, p.y - q.y);
           if (cost < least) {
@@ -807,7 +878,7 @@ export class Stage {
     const far = (t: string) => Math.hypot(this.pinAt(t)[0] - p[0], this.pinAt(t)[1] - p[1]);
     return this.layout.pins().filter((t) => far(t) < r).sort((a, b) => far(a) - far(b));
   }
-  private pick(e: PointerEvent): { kind: 'cross' | 'probe' | 'pin' | 'lever' | 'part' | 'tap' | 'wire' | 'touch' | 'none'; id: string } {
+  private pick(e: PointerEvent): { kind: 'cross' | 'probe' | 'pin' | 'flag' | 'lever' | 'part' | 'tap' | 'wire' | 'touch' | 'none'; id: string } {
     const v = this.view, l = this.layout, p = this.at(e);
     const none = { kind: 'none' as const, id: '' };
     if (!v) return none;
@@ -816,12 +887,17 @@ export class Stage {
       return Math.hypot(x - q.x, y - q.y) < r;
     };
     if (this.cross.visible && over(this.cross.position, 0.55)) return { kind: 'cross', id: '' };
-    for (const [id, b] of this.beads) if (over(b.group.position, 0.58)) return { kind: 'probe', id };
-    const pin = v.editable && v.scene === 'bench' ? this.near(p, reach(e)) : null;
+    const pin = v.editable && v.scene === 'bench' ? this.near(p, reach(e)) : null, far = (q: XY) => Math.hypot(q[0] - p[0], q[1] - p[1]), gap = pin ? far(this.pinAt(pin)) : Infinity;
+    for (const [id, b] of this.beads) if (over(b.group.position, 0.58) && (!v.loose || far([b.group.position.x, b.group.position.y]) < gap)) return { kind: 'probe', id };
+    if (v.scene === 'bench' && v.editable && v.loose) {
+      const part = l.grab(p);
+      if (part) return { kind: 'part', id: part };
+      for (const w of v.wires) if (l.flagged(w) && far(l.flag(w.to)) < Math.min(gap, 0.5)) return { kind: 'flag', id: wireId(w) };
+    }
     if (pin) return { kind: 'pin', id: pin };
     for (let i = 0; i < v.levers.length; i++) {
       const [x, y] = l.lever(i), q = this.at(e, 0.6);
-      if (Math.abs(q[0] - x) < 0.95 && Math.abs(q[1] - y) < 1.45) return { kind: 'lever', id: String(i) };
+      if (Math.abs(q[0] - x) < (l.band ? 0.65 : 0.95) && Math.abs(q[1] - y) < 1.45) return { kind: 'lever', id: String(i) };
     }
     const b = this.bridges?.hit(p) ?? -1;
     if (b >= 0) return { kind: 'lever', id: String(b) };
@@ -830,17 +906,9 @@ export class Stage {
         const [x, y] = l.part(q), s = l.scaleOf(q.id);
         if (Math.abs(p[0] - x) < 0.95 * s && Math.abs(p[1] - y) < 0.8 * s) return { kind: 'tap', id: q.id };
       }
-    const hit = (w: WireActor) => w.distance(this.at(e, 0.8)) < 0.32 || w.distance(p) < 0.24;
+    const hit = (w: WireActor) => w.group.visible && (w.distance(this.at(e, 0.8)) < 0.32 || w.distance(p) < 0.24);
     if (v.scene === 'bench' && v.touch) for (const [k, w] of this.wires) if (k[0] === 'p' && hit(w)) return { kind: 'touch', id: k.split('>')[0] };
-    if (v.scene === 'bench' && v.editable) {
-      const s = l.partScale;
-      if (v.loose)
-        for (const q of [...v.parts].reverse()) {
-          const [x, y] = l.part(q);
-          if (Math.abs(p[0] - x) < 0.95 * s && Math.abs(p[1] - y) < 0.78 * s) return { kind: 'part', id: q.id };
-        }
-      for (const [k, w] of this.wires) if (hit(w)) return { kind: 'wire', id: 'w' + k };
-    }
+    if (v.scene === 'bench' && v.editable) for (const [k, w] of this.wires) if (hit(w)) return { kind: 'wire', id: 'w' + k };
     return none;
   }
 
@@ -855,10 +923,15 @@ export class Stage {
     if (h.kind === 'lever') return this.ev.flip(Number(h.id));
     if (h.kind === 'wire') return this.ev.select(h.id);
     if (h.kind === 'none') return this.ev.select(null);
-    if (h.kind === 'pin') this.drag = { by: e.pointerId, kind: 'wire', from: h.id, origin: h.id, close: this.around(p, reach(e)), detached: null, target: null, p, start: [e.clientX, e.clientY], moved: false };
+    const wire = { by: e.pointerId, kind: 'wire' as const, detached: null, target: null, p, start: [e.clientX, e.clientY] as XY, moved: false };
+    if (h.kind === 'pin') this.drag = { ...wire, from: h.id, origin: h.id, close: this.around(p, reach(e)), flag: null };
+    else if (h.kind === 'flag') {
+      const to = h.id.split('>')[1];
+      this.drag = { ...wire, from: to, origin: to, close: [to], flag: h.id };
+    }
     else {
       const [x, y] = this.layout.part(this.view.parts.find((q) => q.id === h.id)!);
-      this.drag = { by: e.pointerId, kind: 'part', id: h.id, off: [x - p[0], y - p[1]], p, start: [e.clientX, e.clientY], moved: false };
+      this.drag = { by: e.pointerId, kind: 'part', id: h.id, off: [x - p[0], y - p[1]], grip: [x - p[0], y - p[1]], p, start: [e.clientX, e.clientY], moved: false };
     }
     this.canvas.setPointerCapture(e.pointerId);
   };
@@ -899,6 +972,10 @@ export class Stage {
       if (d.kind === 'wire') this.take(d, d.origin);
     }
     d.p = this.at(e, d.kind === 'tray' ? 1 : WIRE_Z);
+    // il pezzo sale un po' sopra il dito: così si vede dove va a finire
+    const rise = e.pointerType === 'touch' && this.view!.loose ? Math.min(0.75, Math.hypot(e.clientX - d.start[0], e.clientY - d.start[1]) * 0.018) : 0;
+    if (d.kind === 'part') d.off = [d.grip[0], d.grip[1] + rise];
+    else if (d.kind === 'tray') d.p[1] += rise;
     if (d.kind === 'wire') {
       // con due morsetti sotto il dito, quello giusto si capisce da dove si va a finire
       const goal = d.close.length > 1 ? this.near(d.p, 1.05, (t) => !d.close.includes(t)) : null;
@@ -942,7 +1019,7 @@ export class Stage {
     if (!d || d.by !== e.pointerId) return;
     this.endDrag();
     if (d.kind === 'wire') {
-      if (!d.moved) return this.ev.tapPin(d.origin);
+      if (!d.moved) return d.flag ? this.ev.select('w' + d.flag) : this.ev.tapPin(d.origin);
       if (d.detached && d.target && d.detached === d.from + '>' + d.target) return;
       if (d.detached) this.ev.disconnect(d.detached);
       if (d.target) this.ev.connect(d.from, d.target);
@@ -950,10 +1027,10 @@ export class Stage {
       if (!d.moved) return this.ev.select(d.id);
       const at: XY = [d.p[0] + d.off[0], d.p[1] + d.off[1]];
       if (this.layout.inside(at)) {
-        const n = this.layout.norm(at);
+        const n = this.layout.norm(this.layout.settle(at, d.id));
         this.ev.movePart(d.id, n.x, n.y);
       } else this.ev.removePart(d.id);
-    } else if (d.moved && this.layout.inside(d.p)) this.ev.place(d.type, this.layout.norm(d.p));
+    } else if (d.moved && this.layout.inside(d.p)) this.ev.place(d.type, this.layout.norm(this.view!.loose ? this.layout.settle(d.p) : d.p));
   };
   private cancel = (e: PointerEvent) => {
     if (this.drag?.by === e.pointerId) this.endDrag();
@@ -1056,6 +1133,10 @@ export class Stage {
     for (const a of this.lamps.values()) a.thing.tick?.(dt, this.time);
     for (const b of this.beads.values()) b.tick(this.time, this.calm);
     if (!this.calm) this.bridges?.tick(this.time);
+    if (this.shown.from && this.time > this.shown.till) {
+      this.shown.from = '';
+      if (this.view) this.drawWires();
+    }
     this.runCurrent();
     if (this.confetti) this.runConfetti(dt);
     // le ombre si ridisegnano a ogni fotogramma solo quando si muove qualcosa

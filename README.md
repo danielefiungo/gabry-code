@@ -44,6 +44,9 @@ Serve una sola impostazione, una volta: in **Settings → Pages**, alla voce **S
 | Tocca due morsetti, uno dopo l'altro | Collega un filo |
 | Tocca un filo o un pezzo, poi la × | Lo toglie |
 | Trascina un pezzo dalla cassetta, o toccalo | Lo mette sul banco |
+| Trascina un pezzo già sul banco | Lo sposta; se il posto è occupato si mette accanto |
+| **Riordina**, sul telefono dove si costruisce da zero | Rimette in ordine i pezzi senza toccare i collegamenti; Annulla li riporta dov'erano |
+| Tocca una bandierina A o B, sul telefono | Mostra il suo filo e la × per toglierlo; trascinata via, lo stacca |
 | Tocca una pallina con la lettera | Aggiunge quel filo al quaderno |
 | Tocca una prova nella cassetta, sotto il banco | La macchina la fa davvero, e si vede se la lampada si accende |
 | Tocca un filo di mezzo, quando il gioco lo chiede | Risponde alla domanda |
@@ -61,6 +64,7 @@ Serve una sola impostazione, una volta: in **Settings → Pages**, alla voce **S
 - `src/game/circuit.ts` tiene insieme porte logiche e componenti veri. Con i componenti più fili possono arrivare allo stesso morsetto, e la corrente può tornare indietro.
 - `src/scene`: il banco in 3D, con Three.js. Disegna quello che dice il gioco e gli riporta i gesti. `src/scene/route.ts` cerca la strada dei fili appoggiati sulla breadboard: angoli retti, intorno ai pezzi, mai due correnti diverse una sull'altra; dove si incrociano, un filo scavalca l'altro. Mentre si trascina un pezzo i suoi fili sono curve morbide.
 - `src/ui`: scheda, quaderno, cassetta, pulsanti e mappa, con Svelte. Ogni cosa ha il suo posto: si legge sulla carta (la scheda in alto, il quaderno), si prende dalla cassetta sotto il banco, si preme in basso a destra. L'ultima frase di ogni obiettivo è la mossa da fare, e la scheda la evidenzia da sola. Sul telefono il banco prende più spazio possibile e il quaderno diventa un taccuino piccolo (nella scheda in verticale, in alto a destra in orizzontale): un tocco lo apre in grande sopra il banco, un altro lo chiude. Sul banco libero, da cinque pezzi in su, pezzi e palline si stringono: ci deve stare una macchina di soli NAND.
+- Sul telefono, dove si costruisce da zero, il banco è fatto in un altro modo (`band` in `src/scene/layout.ts`): leve e lampadine stanno in una striscia in alto e i pezzi prendono tutta la larghezza; al posto dei fili delle leve ci sono bandierine A e B, e i fili si rivedono per un momento quando si muove la leva. `src/scene/tidy.ts` è il tasto «Riordina»: prova molte disposizioni e tiene quella con meno incroci e fili più corti. Guarda solo i collegamenti che ci sono, quindi non aiuta a trovare la soluzione.
 - `src/ui/cues.svelte.ts` fa la regia dei messaggi: prima la stella, poi la risposta sul foglietto, poi l'obiettivo nuovo sulla scheda in alto, poi un richiamo su quello che si può toccare. Se nessuno si muove, il richiamo torna. Che cosa indicare lo decide `turn`, in `src/game/game.svelte.ts`.
 - `src/audio`: musica ed effetti, creati dal browser senza file audio. La canzone è scritta nota per nota in `music.ts`.
 - `public`: icone, `manifest.webmanifest` (nome, colori e icone dell'app installata) e `sw.js`, che tiene una copia del gioco per usarlo senza rete. La parte nel gioco è in `src/pwa.svelte.ts`.
