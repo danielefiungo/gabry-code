@@ -15,6 +15,8 @@ export interface Flow {
   length: number;
   /** le luci viaggiano a distanza fissa: dove due fili fanno la stessa strada si sovrappongono */
   even?: boolean;
+  /** quanto sono grandi le luci, se non sono quelle solite */
+  size?: number;
   at(t: number, out: THREE.Vector3): void;
 }
 
@@ -375,6 +377,8 @@ class Strip extends THREE.Curve<THREE.Vector3> {
   getLength() { return this.d[this.d.length - 1]; }
 }
 
+/** Lo spessore dei fili: quello solito, e dove conta quanta corrente passa quello della piccola e della grande. */
+const WIRE_R = 0.1, THIN_R = 0.055, THICK_R = 0.155;
 export class WireActor implements Flow {
   group = new THREE.Group();
   curve: THREE.Curve<THREE.Vector3> = new THREE.CubicBezierCurve3();
@@ -390,9 +394,18 @@ export class WireActor implements Flow {
   private over: THREE.Mesh | null = null;
   private sleeve: THREE.Mesh | null = null;
   private key = '';
-  constructor(private tw: Tweens, private radius = 0.1) {
+  private radius = WIRE_R;
+  constructor(private tw: Tweens) {
     this.base = mesh(new THREE.BufferGeometry(), signal(0));
     this.group.add(this.base);
+  }
+  get size() { return Math.min(1.4, this.radius / WIRE_R); }
+  /** big: qui corre la corrente grande, quella piccola, oppure non conta. Da chiamare prima di `shape` e `track`. */
+  gauge(big: boolean | null) {
+    const r = big === null ? WIRE_R : big ? THICK_R : THIN_R;
+    if (r === this.radius) return;
+    this.radius = r;
+    this.key = ''; // va ridisegnato anche se la strada è la stessa
   }
   shape(a: XY, b: XY, za = WIRE_Z, zb = WIRE_Z) {
     const k = [...a, ...b, za, zb].map((n) => n.toFixed(2)).join();
@@ -455,7 +468,7 @@ export class WireActor implements Flow {
     if (!this.sleeve) return;
     const at = (d: number) => this.curve.getPointAt(Math.max(0, 1 - d / this.length)), e = this.sleeveAt;
     this.sleeve.geometry.dispose();
-    this.sleeve.geometry = new THREE.TubeGeometry(new THREE.CatmullRomCurve3([e + 0.36, e + 0.24, e + 0.12, e].map(at)), 10, this.radius * 1.65, 12);
+    this.sleeve.geometry = new THREE.TubeGeometry(new THREE.CatmullRomCurve3([e + 0.36, e + 0.24, e + 0.12, e].map(at)), 10, Math.max(0.125, this.radius * 1.65), 12);
   }
   set(v: Bit | null, travel: boolean, selected: boolean) {
     const arriving = travel && this.value === null && v !== null;

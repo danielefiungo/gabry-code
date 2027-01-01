@@ -1,10 +1,10 @@
 // I pezzi disegnati a matita. Le misure sono quelle dei fogli in plans.ts: un pezzo è largo più o meno 70.
-import type { Gate } from '../game/circuit';
+import type { Gate, Machine } from '../game/circuit';
 import { COLOR, arc, bend, rect, type P, type Pad } from './pencil';
 
 export type Shape = Gate | 'XOR';
 export const TINT: Record<Shape, string> = { AND: COLOR.coral, OR: COLOR.sky, NOT: COLOR.pink, NAND: COLOR.coral, XOR: COLOR.sky };
-const LEVER = [COLOR.lilac, COLOR.green];
+const LEVER = [COLOR.lilac, COLOR.green, COLOR.orange, COLOR.sky];
 
 /** Sposta (e gira, se up: dall'alto in basso) i punti di un pezzo. */
 const frame = (x: number, y: number, up = false) => (dx: number, dy: number): P => (up ? [x - dy, y + dx] : [x + dx, y + dy]);
@@ -21,7 +21,13 @@ export function port(kind: 'ponte' | 'transistor' | 'diodo' | Shape, k: 0 | 1 | 
 
 export function lever(p: Pad, x: number, y: number, i: number, r = 13) {
   const o = arc(x, y, r);
-  p.mask(o).fill(o, LEVER[i], { o: 0.75 }).curve(o).text('AB'[i], x, y + 6, { s: 19, c: COLOR.pencil });
+  p.mask(o).fill(o, LEVER[i], { o: 0.75 }).curve(o).text('ABCD'[i], x, y + 6, { s: 19, c: COLOR.pencil });
+}
+/** Un pulsante: la stessa pallina, sopra la sua base. */
+export function button(p: Pad, x: number, y: number, i: number) {
+  const base = rect(x - 16, y + 10, 32, 9);
+  lever(p, x, y, i);
+  p.mask(base).fill(base, COLOR.gray, { gap: 3.4, o: 0.7 }).poly(base, { w: 1.6 });
 }
 
 export function battery(p: Pad, x: number, y: number, word = true) {
@@ -125,4 +131,39 @@ export function ground(p: Pad, x: number, y: number) {
 /** Una lettera su un filo di mezzo, come le palline del gioco. */
 export function tag(p: Pad, x: number, y: number, t: string) {
   p.mask(arc(x, y, 10)).curve(arc(x, y, 10), { w: 1.5 }).text(t, x, y + 5, { s: 15, c: COLOR.pencil });
+}
+
+// ---------- le macchine chiuse in una scatola ----------
+type Mark = (p: Pad, x: number, y: number) => void;
+const dots = (n: 1 | 2 | 4): Mark => (p, x, y) => (n === 1 ? [[0, 0]] : n === 2 ? [[-3.5, 0], [3.5, 0]] : [[-3.5, -3.5], [3.5, -3.5], [-3.5, 3.5], [3.5, 3.5]]).forEach(([a, b]) => p.spot(x + a, y + b));
+const pencil: Mark = (p, x, y) => p.poly([[x - 6, y + 6], [x - 4, y + 1], [x + 4, y - 7], [x + 7, y - 4], [x - 1, y + 4]], { w: 1.3 });
+const rubber: Mark = (p, x, y) => {
+  const o: P[] = [[x - 7, y + 5], [x - 2, y - 5], [x + 8, y - 5], [x + 3, y + 5]];
+  p.mask(o).poly(o, { w: 1.3 });
+};
+const eye: Mark = (p, x, y) => p.curve(arc(x, y, 7, 4.6), { w: 1.3 }).dot(x, y, 2);
+const click: Mark = (p, x, y) => p.line([x, y - 7], [x, y + 1], { w: 1.6 }).poly([[x - 4, y - 3], [x, y + 1], [x + 4, y - 3]], { w: 1.6 }, false).line([x - 6, y + 5], [x + 6, y + 5], { w: 1.6 });
+/** I segni sono gli stessi che ha la scatola nel gioco: la matita scrive, la gomma cancella, i puntini dicono quanto vale un filo. */
+const BOXES: Record<Machine, { name: string; tint: string; w: number; h: number; ins: (Mark | null)[]; outs: (Mark | null)[] }> = {
+  PIU: { name: 'PIÙ', tint: COLOR.lilac, w: 36, h: 27, ins: [null, null], outs: [dots(2), dots(1)] },
+  RICORDO: { name: 'RICORDO', tint: '#c4567f', w: 42, h: 27, ins: [pencil, rubber], outs: [null] },
+  FOTO: { name: 'FOTO', tint: '#6d83b5', w: 36, h: 27, ins: [eye, click], outs: [null] },
+  CAMBIA: { name: 'CAMBIA', tint: '#4fb38a', w: 38, h: 23, ins: [click], outs: [null] },
+  OROLOGIO: { name: 'OROLOGIO', tint: COLOR.orange, w: 38, h: 23, ins: [null], outs: [null] },
+  CONTA: { name: 'CONTA', tint: '#7c8cf0', w: 42, h: 38, ins: [click, rubber], outs: [dots(4), dots(2), dots(1)] },
+  MEMORIA: { name: 'MEMORIA', tint: '#5b95d6', w: 42, h: 50, ins: [null, null, null, null], outs: [null] },
+  CASSETTI: { name: 'CASSETTI', tint: '#c08a4e', w: 48, h: 38, ins: [dots(4), dots(2), dots(1)], outs: [null, null, null] },
+};
+const row = (many: number, k: number) => (k - (many - 1) / 2) * 24;
+/** I morsetti di una scatola: k è l'ingresso, oppure l'uscita contando dall'alto. */
+export const slot = (t: Machine, k: number, out = false): P => {
+  const b = BOXES[t];
+  return out ? [b.w, row(b.outs.length, k)] : [-b.w, row(b.ins.length, k)];
+};
+export function box(p: Pad, x: number, y: number, t: Machine) {
+  const { name, tint, w, h, ins, outs } = BOXES[t], o = rect(x - w, y - h, 2 * w, 2 * h), left = ins.some(Boolean), right = outs.some(Boolean);
+  p.mask(o).fill(o, tint, { o: 0.5 }).poly(o);
+  ins.forEach((m, k) => m?.(p, x - w + 12, y + row(ins.length, k)));
+  outs.forEach((m, k) => m?.(p, x + w - 10, y + row(outs.length, k)));
+  p.text(name, x + (left && !right ? 8 : right && !left ? -6 : 0), y + 5, { s: 14, c: COLOR.pencil });
 }

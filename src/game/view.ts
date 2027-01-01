@@ -45,6 +45,8 @@ export interface View {
   low: [number, number][] | null;
   /** back: la corrente percorre il filo al contrario */
   wires: { from: string; to: string; value: Bit | null; back: boolean; travel: boolean; selected: boolean }[];
+  /** dove conta quanta corrente passa: le uscite da cui parte quella grande. Il filo è grosso lì e sottile altrove; null: tutti uguali */
+  big: string[] | null;
   probes: { id: string; letter: string; value: Bit | null; on: boolean }[];
   digits: boolean;
   /** corrente staccata: la lampada non dice ancora se è accesa */

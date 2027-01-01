@@ -1,14 +1,18 @@
 // Gli schemi del quaderno. Ognuno è un circuito vero, provato con lo stesso simulatore del gioco:
 // tabella, ponti e fili accesi vengono da lì, quindi il disegno non può dire una cosa diversa dalla tabella.
-import { ROWS, currents, isGate, isTransistor, outputs, simulate, type Bit, type Circuit, type Piece } from '../game/circuit';
+import { LEVERS, ROWS, currents, isGate, isLever, isMachine, isTransistor, simulate, type Bit, type Circuit, type Piece, type Run } from '../game/circuit';
 import * as draw from './parts';
 import { COLOR, Pad, type Ink, type P } from './pencil';
 
-export interface Lamp { id: string; at: P; name: string; look?: 'bell' | 'green' | 'red' }
+export interface Lamp { id: string; at: P; name: string; look?: 'bell' | 'green' | 'red'; /** il nome sta di fianco, non sotto */ side?: boolean }
 export interface Plan {
   w: number;
   h: number;
-  levers: 1 | 2;
+  levers: 1 | 2 | 3 | 4;
+  /** le leve che sono pulsanti */
+  buttons?: number[];
+  /** la macchina ricorda: la risposta dipende anche dalle mosse di prima */
+  memory?: boolean;
   /** i ponti li muove una mano, e il comando non si disegna */
   hand?: boolean;
   /** la leva gira la freccia del primo pezzo: 1 = verso la lampada */
@@ -19,6 +23,8 @@ export interface Plan {
   /** dove stanno le leve, se sono disegnate una volta sola */
   A?: P;
   B?: P;
+  C?: P;
+  D?: P;
   /** "da>a", poi i punti dove il filo gira; ball: la leva ripetuta accanto al suo morsetto; hide: non si disegna */
   wires: [string, P[]?, { ball?: P; hide?: boolean }?][];
   lamps: Lamp[];
@@ -39,20 +45,27 @@ function wiring(plan: Plan, levers: Bit[]): { circuit: Circuit; levers: Bit[] } 
   return { circuit: { parts, wires }, levers: plan.flip ? [1] : levers };
 }
 
+/** Lo schema dopo le mosse di prima (past) e con le leve messe così. Se non ricorda niente, contano solo le leve. */
+function play(plan: Plan, levers: Bit[], past: Bit[][]): { circuit: Circuit; levers: Bit[]; run: Run } {
+  const now = wiring(plan, levers.slice(0, plan.levers)), { circuit } = now;
+  if (!plan.memory) return { ...now, run: simulate(circuit, now.levers) };
+  let run = simulate(circuit, ROWS[plan.levers][0]);
+  for (const l of [...past, levers]) run = simulate(circuit, l.slice(0, plan.levers), run.state);
+  return { ...now, run };
+}
 /** Che cosa risponde lo schema a una prova: prima i fili di mezzo, poi le lampade. */
-export function answer(plan: Plan, levers: Bit[]): Bit[] {
-  const { circuit, levers: l } = wiring(plan, levers), v = simulate(circuit, l).values;
-  const out = outputs(circuit, l, plan.lamps.map((x) => x.id));
-  if (!out) throw new Error('uno schema del quaderno non si decide');
-  return [...(plan.tags ?? []).map(([id]) => v[id] as Bit), ...out];
+export function answer(plan: Plan, levers: Bit[], past: Bit[][] = []): Bit[] {
+  const { values } = play(plan, levers, past).run, out = [...(plan.tags ?? []).map(([id]) => id), ...plan.lamps.map((l) => l.id)].map((id) => values[id] ?? null);
+  if (out.includes(null)) throw new Error('uno schema del quaderno non si decide');
+  return out as Bit[];
 }
 export const rows = (plan: Plan) => ROWS[plan.levers];
 
 export interface Drawing { w: number; h: number; ink: Ink[]; /** le leve da toccare; flat: il filo parte di lato */ balls: { x: number; y: number; i: number; flat?: boolean }[] }
 
-export function sketch(plan: Plan, levers: Bit[]): Drawing {
-  const p = new Pad(), balls: Drawing['balls'] = [], { circuit, levers: on } = wiring(plan, levers);
-  const run = simulate(circuit, on), flow = currents(circuit, on, run), v = run.values;
+export function sketch(plan: Plan, levers: Bit[], past: Bit[][] = []): Drawing {
+  const p = new Pad(), balls: Drawing['balls'] = [], { circuit, levers: on, run } = play(plan, levers, past);
+  const flow = currents(circuit, on, run), v = run.values;
   const ball = (i: number, at: P, next: P) => {
     if (!balls.some((b) => b.x === at[0] && b.y === at[1])) balls.push({ x: at[0], y: at[1], i, flat: next[1] === at[1] });
     const l = Math.hypot(next[0] - at[0], next[1] - at[1]) || 1;
@@ -60,14 +73,20 @@ export function sketch(plan: Plan, levers: Bit[]): Drawing {
   };
   const kind = (i: number) => {
     const [t, , , o] = plan.parts[i];
+    if (isMachine(t)) throw new Error('una scatola non ha la forma di una porta');
     return o?.as ?? (isGate(t) ? t : isTransistor(t) ? (plan.hand ? 'ponte' : 'transistor') : 'diodo');
   };
   const pin = (t: string): P => {
     const lamp = plan.lamps.find((l) => l.id === t);
     if (lamp) return [lamp.at[0] - 17, lamp.at[1]];
     if (t === 'P') return [plan.battery![0] + 14, plan.battery![1]];
-    if (t === 'A' || t === 'B') return plan[t]!;
-    const [id, k] = t.split(':'), i = Number(id.slice(1)) - 1, [, x, y, o] = plan.parts[i];
+    if (isLever(t)) return plan[t as 'A']!;
+    const [id, k] = t.split(':'), [name, leg] = id.split('.'), i = Number(name.slice(1)) - 1, [type, x, y, o] = plan.parts[i];
+    if (isMachine(type)) {
+      // in un pezzo con più uscite la prima non ha nome, .u è l'ultima
+      const [dx, dy] = k !== undefined ? draw.slot(type, Number(k)) : draw.slot(type, leg === 'u' ? (type === 'PIU' ? 1 : 2) : leg === 'd' ? 1 : 0, true);
+      return [x + dx, y + dy];
+    }
     const [dx, dy] = draw.port(kind(i), k === undefined ? 2 : (Number(k) as 0 | 1), o?.up);
     return [x + dx, y + dy];
   };
@@ -88,8 +107,8 @@ export function sketch(plan: Plan, levers: Bit[]): Drawing {
   };
   plan.wires.forEach(([w, via = [], o], i) => {
     if (o?.hide || (plan.hand && w.endsWith(':1'))) return;
-    const [from, to] = w.split('>'), end = pin(to), lead = from === 'A' || from === 'B';
-    const start = lead ? ball(from === 'A' ? 0 : 1, o?.ball ?? pin(from), via[0] ?? end) : pin(from);
+    const [from, to] = w.split('>'), end = pin(to), lead = isLever(from);
+    const start = lead ? ball(LEVERS.indexOf(from), o?.ball ?? pin(from), via[0] ?? end) : pin(from);
     lay([start, ...via, end], !!flow.wires[i].value);
   });
   for (const { of, path, ball: at } of plan.extra ?? []) lay(at ? [ball(of === 'A' ? 0 : 1, at, path[0]), ...path] : path, !!of && v[of] === 1);
@@ -103,6 +122,7 @@ export function sketch(plan: Plan, levers: Bit[]): Drawing {
   }
   plan.parts.forEach(([t, x, y, o], i) => {
     if (o?.hide) return;
+    if (isMachine(t)) return draw.box(p, x, y, t);
     const id = `p${i + 1}`, k = kind(i), naughty = t === 'PNP', closed = run.state[id] === 1;
     // la corrente arriva all'ingresso, e se il ponte è unito passa
     const fed = circuit.wires.some((w, n) => w.to === id + ':0' && flow.wires[n].value === 1);
@@ -119,16 +139,21 @@ export function sketch(plan: Plan, levers: Bit[]): Drawing {
   });
   if (!plan.hand && !plan.flip)
     for (const b of balls) {
+      if (plan.buttons?.includes(b.i)) {
+        draw.button(p, b.x, b.y, b.i);
+        continue;
+      }
       draw.lever(p, b.x, b.y, b.i);
       // la cifra sta dove non passa il filo
       const [x, y] = !b.flat ? [b.x + 21, b.y + 6] : b.x > 32 ? [b.x - 21, b.y + 6] : [b.x, b.y + 30];
       p.text(String(levers[b.i]), x, y, { s: 17 });
     }
-  for (const { id, at: [x, y], look, name } of plan.lamps) {
+  for (const { id, at: [x, y], look, name, side } of plan.lamps) {
     const lit = v[id] === 1;
     if (look === 'bell') draw.bell(p, x, y, lit);
     else draw.bulb(p, x, y, lit, look === 'red' ? COLOR.red : look === 'green' ? COLOR.green : undefined);
-    p.text(name, x, y + 41, { s: 15 });
+    if (side) p.text(name, x + 33, y + 5, { s: 15, a: 'start' });
+    else p.text(name, x, y + 41, { s: 15 });
   }
   for (const [, letter, at] of plan.tags ?? []) draw.tag(p, ...at, letter);
   for (const [t, x, y] of plan.words ?? []) p.text(t, x, y, { s: 15 });
@@ -137,6 +162,9 @@ export function sketch(plan: Plan, levers: Bit[]): Drawing {
 
 // ---------- gli schemi ----------
 const LAMP = (x: number, y: number, name = 'lampada'): Lamp[] => [{ id: 'L', at: [x, y], name }];
+/** le lampade che scrivono un numero, con il valore scritto di fianco */
+const worth = (name: string, id: string) => (at: P, as = id): Lamp => ({ id: as, at, name, side: true });
+const four = worth('vale 4', 'L1'), two = worth('vale 2', 'L2'), one = worth('vale 1', 'L2');
 type Bridge = 'NPN' | 'PNP';
 
 const single = (t: Bridge, hand: boolean): Plan =>
@@ -223,5 +251,92 @@ export const PLANS = {
       ['A>p1:1', [], { ball: [34, 106] }], ['B>p2:1', [], { ball: [158, 106] }], ['A>p3:1', [], { ball: [84, 220] }], ['B>p4:1', [], { ball: [84, 320] }],
     ],
     extra: [{ path: [[172, 356], [172, 376]] }],
+  },
+
+  // ---------- i numeri e le somme ----------
+  luci: { w: 300, h: 190, levers: 3, A: [60, 32], B: [60, 95], C: [60, 158], parts: [], lamps: [four([180, 32]), two([180, 95]), one([180, 158], 'L3')], wires: [['A>L1'], ['B>L2'], ['C>L3']] },
+  piu: {
+    w: 320, h: 130, levers: 2, A: [36, 40], B: [36, 92], parts: [['PIU', 136, 66]], lamps: [two([226, 30], 'L1'), one([226, 100], 'L2')],
+    wires: [['A>p1:0', [[70, 40], [70, 54]]], ['B>p1:1', [[70, 92], [70, 78]]], ['p1>L1', [[188, 54], [188, 30]]], ['p1.u>L2', [[188, 78], [188, 100]]]],
+  },
+  tre: {
+    w: 440, h: 222, levers: 3, A: [36, 42], B: [36, 92], C: [36, 184], parts: [['PIU', 124, 66], ['PIU', 226, 160], ['OR', 318, 66]],
+    lamps: [{ id: 'L1', at: [404, 66], name: 'vale 2' }, { id: 'L2', at: [404, 172], name: 'vale 1' }],
+    wires: [
+      ['A>p1:0', [[62, 42], [62, 54]]], ['B>p1:1', [[62, 92], [62, 78]]], ['p1>p3:0'], ['p1.u>p2:0', [[174, 78], [174, 148]]], ['C>p2:1', [[160, 184], [160, 172]]],
+      ['p2>p3:1', [[274, 148], [274, 78]]], ['p3>L1'], ['p2.u>L2'],
+    ],
+  },
+  calcolatrice: {
+    w: 460, h: 306, levers: 4, A: [36, 52], B: [36, 206], C: [36, 104], D: [36, 258],
+    parts: [['PIU', 118, 232], ['PIU', 118, 78], ['PIU', 234, 152], ['OR', 344, 78]],
+    lamps: [{ id: 'L1', at: [426, 78], name: 'vale 4' }, { id: 'L2', at: [426, 164], name: 'vale 2' }, { id: 'L3', at: [426, 244], name: 'vale 1' }],
+    wires: [
+      ['A>p2:0', [[62, 52], [62, 66]]], ['C>p2:1', [[62, 104], [62, 90]]], ['B>p1:0', [[62, 206], [62, 220]]], ['D>p1:1', [[62, 258], [62, 244]]],
+      ['p2>p4:0'], ['p2.u>p3:0', [[176, 90], [176, 140]]], ['p1>p3:1', [[176, 220], [176, 164]]], ['p3>p4:1', [[290, 140], [290, 90]]],
+      ['p4>L1'], ['p3.u>L2'], ['p1.u>L3'],
+    ],
+  },
+
+  // ---------- le macchine che ricordano ----------
+  indietro: {
+    w: 300, h: 126, levers: 1, memory: true, A: [36, 86], parts: [['OR', 146, 74]], lamps: [{ id: 'L', at: [262, 74], name: 'allarme', look: 'bell' }],
+    wires: [['A>p1:1'], ['p1>L', [[212, 74]]], ['p1>p1:0', [[212, 74], [212, 24], [86, 24], [86, 62]]]],
+  },
+  museo: {
+    w: 420, h: 196, levers: 2, memory: true, A: [36, 84], B: [36, 160], parts: [['OR', 132, 72], ['NOT', 132, 160], ['AND', 266, 84]],
+    lamps: [{ id: 'L', at: [380, 84], name: 'allarme', look: 'bell' }],
+    wires: [['A>p1:1'], ['B>p2:0'], ['p1>p3:0'], ['p2>p3:1', [[206, 160], [206, 96]]], ['p3>L', [[334, 84]]], ['p3>p1:0', [[334, 84], [334, 22], [74, 22], [74, 60]]]],
+  },
+  ricordo: {
+    w: 300, h: 124, levers: 2, memory: true, A: [36, 36], B: [36, 90], parts: [['RICORDO', 142, 63]], lamps: [{ id: 'L', at: [256, 63], name: 'allarme', look: 'bell' }],
+    wires: [['A>p1:0', [[66, 36], [66, 51]]], ['B>p1:1', [[66, 90], [66, 75]]], ['p1>L']],
+  },
+  foto: {
+    w: 300, h: 124, levers: 2, memory: true, buttons: [1], A: [36, 36], B: [36, 90], parts: [['FOTO', 142, 63]], lamps: LAMP(256, 63, 'foto'),
+    wires: [['A>p1:0', [[66, 36], [66, 51]]], ['B>p1:1', [[66, 90], [66, 75]]], ['p1>L']],
+  },
+  fotoDentro: {
+    w: 430, h: 206, levers: 2, memory: true, buttons: [1], parts: [['NOT', 104, 138], ['AND', 206, 52], ['AND', 206, 150], ['RICORDO', 312, 101]], lamps: LAMP(402, 101, 'foto'),
+    wires: [
+      ['A>p2:0', [[124, 28], [124, 40]], { ball: [36, 28] }], ['B>p2:1', [[124, 72], [124, 64]], { ball: [36, 72] }],
+      ['A>p1:0', [], { ball: [36, 138] }], ['p1>p3:0'], ['B>p3:1', [[124, 184], [124, 162]], { ball: [36, 184] }],
+      ['p2>p4:0', [[256, 52], [256, 89]]], ['p3>p4:1', [[256, 150], [256, 113]]], ['p4>L'],
+    ],
+  },
+
+  // ---------- il tempo ----------
+  comodino: {
+    w: 300, h: 158, levers: 1, memory: true, buttons: [0], A: [36, 126], parts: [['FOTO', 176, 90], ['NOT', 88, 78]], lamps: LAMP(266, 90),
+    wires: [['p2>p1:0'], ['A>p1:1', [[134, 126], [134, 102]]], ['p1>L', [[228, 90]]], ['p1>p2:0', [[228, 90], [228, 24], [38, 24], [38, 78]]]],
+  },
+  tornello: {
+    w: 460, h: 202, levers: 1, memory: true, buttons: [0], A: [36, 168], parts: [['CAMBIA', 104, 168], ['CAMBIA', 212, 100], ['CAMBIA', 320, 32]],
+    lamps: [four([396, 32]), two([396, 100]), one([396, 168], 'L3')],
+    wires: [['A>p1:0'], ['p1>L3', [[158, 168]]], ['p1>p2:0', [[158, 168], [158, 100]]], ['p2>L2', [[266, 100]]], ['p2>p3:0', [[266, 100], [266, 32]]], ['p3>L1']],
+  },
+
+  // ---------- gli indirizzi ----------
+  cassetti: {
+    w: 440, h: 292, levers: 2, A: [36, 64], B: [36, 218],
+    parts: [['NOT', 112, 64], ['NOT', 112, 218], ['AND', 282, 42], ['AND', 282, 110], ['AND', 282, 178], ['AND', 282, 246]],
+    lamps: (['cerchio', 'quadrato', 'triangolo', 'cuore'] as const).map((name, i) => ({ id: `L${i + 1}`, at: [352, 42 + i * 68] as P, name, side: true })),
+    wires: [
+      ['A>p1:0', [[60, 64]]], ['B>p2:0', [[72, 218]]],
+      ['p1>p3:0', [[176, 64], [176, 30]]], ['p1>p4:0', [[176, 64], [176, 98]]],
+      ['p2>p3:1', [[206, 218], [206, 190], [206, 54]]], ['B>p4:1', [[72, 218], [72, 122]]],
+      ['A>p5:0', [[60, 64], [60, 166]]], ['p2>p5:1', [[206, 218], [206, 190]]],
+      ['A>p6:0', [[60, 64], [60, 166], [60, 246], [232, 246], [232, 234]]], ['B>p6:1', [[72, 218], [72, 258]]],
+      ['p3>L1'], ['p4>L2'], ['p5>L3'], ['p6>L4'],
+    ],
+  },
+  dueFinestre: {
+    w: 440, h: 262, levers: 3, memory: true, buttons: [2], parts: [['NOT', 98, 176], ['AND', 190, 64], ['AND', 190, 188], ['FOTO', 300, 52], ['FOTO', 300, 176]],
+    lamps: [{ id: 'L1', at: [400, 52], name: 'in alto' }, { id: 'L2', at: [400, 176], name: 'in basso' }],
+    wires: [
+      ['A>p2:0', [[122, 40], [122, 52]], { ball: [36, 40] }], ['C>p2:1', [[122, 86], [122, 76]], { ball: [36, 86] }], ['p2>p4:1'], ['B>p4:0', [[250, 18], [250, 40]], { ball: [214, 18] }],
+      ['A>p1:0', [], { ball: [36, 176] }], ['p1>p3:0'], ['C>p3:1', [[122, 224], [122, 200]], { ball: [36, 224] }], ['p3>p5:1'], ['B>p5:0', [[250, 142], [250, 164]], { ball: [214, 142] }],
+      ['p4>L1'], ['p5>L2'],
+    ],
   },
 } satisfies Record<string, Plan>;

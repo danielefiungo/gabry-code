@@ -7,8 +7,12 @@ import type { SKETCHES } from './sketches';
 export type PlanId = keyof typeof PLANS;
 /** livello e stella */
 export type Lock = [string, number];
+/** Una riga di una storia: che cosa succede, e le leve. tap è il pulsante che prende un colpo. */
+export interface Move { says: string; levers: Bit[]; tap?: number }
 export interface Table {
-  levers: 1 | 2;
+  levers: 1 | 2 | 3;
+  /** dove la macchina ricorda: le righe sono in ordine di tempo, e ognuna comincia da dove è finita quella prima */
+  story?: Move[];
   /** intestazioni delle leve; con arrow la leva è una freccia */
   heads?: string[];
   arrow?: boolean;
@@ -39,12 +43,28 @@ export interface Page {
   photo?: Piece;
   /** le leve quando si apre la pagina, e nella stampa */
   start?: Bit[];
+  /** nelle macchine che ricordano, le mosse già fatte prima di start; oppure la riga della storia a cui si è arrivati */
+  past?: Bit[][];
+  scene?: number;
+  /** le leve che sono pulsanti */
+  buttons?: number[];
   blocks: Block[];
   /** tante cose in una pagina: sulla carta si scrive più piccolo, se no non ci sta */
   dense?: boolean;
   /** in fondo alla pagina */
   real?: string;
 }
+
+/** Le mosse di una storia fino a questa riga: prima si spostano le leve, poi un colpo è premere e lasciare. */
+export const upTo = (story: Move[], row: number): Bit[][] =>
+  story.slice(0, row + 1)
+    .flatMap(({ levers, tap }) => (tap === undefined ? [levers] : [levers, levers.map((v, i) => (i === tap ? 1 : v)), levers]))
+    .filter((l, i, all) => !i || l.join() !== all[i - 1].join());
+/** Le mosse già fatte quando si apre una pagina: l'ultima è come sono le leve. */
+export const opening = (p: Page): Bit[][] => {
+  const story = p.blocks.find((b) => b.table?.story)?.table!.story;
+  return story && p.scene !== undefined ? upTo(story, p.scene) : [...(p.past ?? []), p.start ?? [0, 0]];
+};
 
 const lamp = (plan: PlanId, levers: 1 | 2 = 2): Table => ({ levers, cols: [['lampada', plan, 0]] });
 const DRAWN = 'Negli schemi si disegna così';
@@ -135,7 +155,7 @@ export const PAGES: Page[] = [
       { title: 'Com’è dentro', sketch: 'panino', note: 'Tre strati di silicio, come un panino. Se nello strato in mezzo entra un po’ di corrente, quella grande attraversa tutto il panino.' },
       { title: 'Come lo riconosci', sketch: 'transistorFuori', note: 'Una gamba è il comando, le altre due sono la strada. Il suo nome vero è NPN, come gli strati.' },
     ],
-    real: 'in un telefono ce ne sono miliardi.',
+    real: 'in un telefono ce ne sono miliardi. Nell’amplificatore di una radio o di una chitarra fanno anche le vie di mezzo: poco comando, poca corrente; più comando, più corrente.',
   },
   {
     id: 'PNP', title: 'Il transistor dispettoso', lock: ['dispettoso', 0], photo: 'PNP', start: [0, 0], dense: true,
@@ -186,6 +206,137 @@ export const PAGES: Page[] = [
       { title: 'Le tabelle', table: { levers: 2, cols: [['NOT A', 'notVero', 0], ['NAND', 'nandVero', 0]] } },
       { title: 'E l’AND?', note: 'È un NAND con un NOT in fondo: sei transistor. Al NAND ne bastano quattro, e per questo piace tanto a chi costruisce i computer.' },
     ],
+  },
+  // ---------- i numeri e le somme ----------
+  {
+    id: 'numeri', title: 'I numeri con 0 e 1', sub: 'si chiama sistema binario', dense: true, lock: ['torta', 0], start: [1, 0, 1],
+    rule: 'Ogni posto vale il doppio di quello alla sua destra: 4, 2, 1.',
+    blocks: [
+      { title: 'Da zero a sette', table: { levers: 3, heads: ['4', '2', '1'], cols: [], words: ['in tutto', ['zero', 'uno', 'due', 'tre', 'quattro', 'cinque', 'sei', 'sette']] } },
+      { title: 'Le leve', plan: 'luci', note: 'Somma solo i valori delle lampade accese. Ogni numero si fa in un modo solo.' },
+      { title: 'Come i numeri di tutti i giorni', sketch: 'posti', note: 'Lì ogni posto vale dieci volte quello vicino, qui vale il doppio.' },
+      { title: 'Una cifra, un bit', note: 'Ogni 0 o 1 si chiama bit. Con tre bit arrivi a 7, con quattro a 15, con otto a 255.' },
+      { title: 'Un numero diventa un disegno', sketch: 'facce', lock: ['dado', 0], wide: true, note: 'Tre fili portano il numero, e il dado accende i puntini giusti.' },
+    ],
+  },
+  {
+    id: 'PIU', title: 'PIÙ', sub: 'una macchina in scatola', lock: ['gommone', 0], photo: 'PIU', start: [1, 1, 0],
+    rule: 'Conta quanti 1 riceve, e lo scrive con due fili.',
+    blocks: [
+      { title: 'Il pezzo', plan: 'piu', note: 'Dentro c’è la tua macchina «Uno più uno». I puntini dicono quanto vale ogni filo.' },
+      { title: 'La tabella', table: { levers: 2, cols: [['vale 2', 'piu', 0], ['vale 1', 'piu', 1]] } },
+      { title: 'Contare fino a tre', plan: 'tre', lock: ['gommone', 1], wide: true, note: 'Il primo PIÙ conta A e B. Il secondo aggiunge C. L’OR raccoglie i due fili che valgono 2: non si accendono mai insieme.' },
+    ],
+    real: 'nei computer PIÙ si chiama semisommatore. Quello che conta fino a tre si chiama sommatore completo.',
+  },
+  {
+    id: 'calcolatrice', title: 'La calcolatrice', dense: true, lock: ['calcolatrice', 0], start: [1, 1, 1, 1],
+    rule: 'Si somma una colonna alla volta. Quello che non ci sta passa a sinistra: è il riporto.',
+    blocks: [
+      { title: 'Le somme in colonna', sketch: 'colonne', note: 'Il riporto è la cifra cerchiata. Con dieci cifre parte quando arrivi a dieci, con 0 e 1 quando arrivi a due.' },
+      { title: 'Le regole sono quattro', sketch: 'regole', note: 'La cifra cerchiata non ci sta nella colonna: passa a quella a sinistra.' },
+      { title: 'La macchina', plan: 'calcolatrice', wide: true, note: 'A e B sono il primo numero, C e D il secondo. A e C valgono 2, B e D valgono 1. Il PIÙ in basso somma la prima colonna e passa il riporto a quello in mezzo.' },
+    ],
+    real: 'un computer fa lo stesso con 64 colonne, in meno di un miliardesimo di secondo.',
+  },
+  // ---------- la memoria ----------
+  {
+    id: 'ricordo', title: 'Il filo che torna indietro', dense: true, lock: ['indietro', 0], start: [0, 0], past: [[1, 0]], scene: 1,
+    rule: 'Se quello che esce rientra, la macchina ricorda.',
+    blocks: [
+      { title: 'L’allarme che ricorda', plan: 'indietro', note: 'All’OR basta un 1. Dopo il primo se lo manda da solo: la leva torna giù, ma l’allarme non si spegne più.' },
+      { title: 'In scatola', plan: 'ricordo', lock: ['foto', 0], note: 'RICORDO: la matita scrive, la gomma cancella. Se arrivano insieme vince la gomma.' },
+      { title: 'Scrivi e cancella', plan: 'museo', lock: ['museo', 0], wide: true, note: 'Il filo che torna passa da un AND. Quando B è su, il NOT fa 0, l’AND si spegne e il ricordo sparisce.' },
+      {
+        title: 'Una storia, non una tabella', lock: ['museo', 0], wide: true, note: 'Nella seconda riga e nella quarta le leve sono uguali, ma l’allarme no: conta anche quello che è successo prima.',
+        table: {
+          levers: 2, cols: [['allarme', 'museo', 0]],
+          story: [{ says: 'Arriva il ladro', levers: [1, 0] }, { says: 'Il ladro scappa', levers: [0, 0] }, { says: 'Il guardiano preme', levers: [0, 1] }, { says: 'Il guardiano lascia', levers: [0, 0] }],
+        },
+      },
+    ],
+  },
+  {
+    id: 'FOTO', title: 'FOTO', sub: 'una memoria che scatta', dense: true, lock: ['foto', 1], photo: 'FOTO', buttons: [1], scene: 2,
+    rule: 'Copia quello che vede quando lasci lo scatto, e poi lo ricorda.',
+    blocks: [
+      {
+        title: 'Una storia', wide: true,
+        table: {
+          levers: 2, cols: [['foto', 'foto', 0]],
+          story: [{ says: 'Arriva il gatto', levers: [1, 0] }, { says: 'Clic!', levers: [1, 0], tap: 1 }, { says: 'Il gatto va via', levers: [0, 0] }, { says: 'Clic!', levers: [0, 0], tap: 1 }],
+        },
+        note: 'A dice se c’è il gatto. Il puntino nero è un colpo di pulsante. Tra un clic e l’altro la foto non cambia.',
+      },
+      { title: 'Il pezzo', plan: 'foto', note: 'L’occhio guarda, il pulsante scatta.' },
+      { title: 'Perché è utile', note: 'Con uno scatto solo si fermano mille FOTO tutte insieme: così un computer tiene fermi i numeri mentre lavora.' },
+      { title: 'La tua macchina fotografica', plan: 'fotoDentro', wide: true, note: 'Scatto con il gatto: la matita scrive. Scatto senza gatto: la gomma cancella.' },
+    ],
+    real: 'si chiama flip-flop. In un computer ce ne sono milioni.',
+  },
+  // ---------- il tempo ----------
+  {
+    id: 'orologio', title: 'L’orologio', lock: ['freccia', 0],
+    rule: 'Una macchina che si contraddice non sta mai ferma: batte il tempo.',
+    blocks: [
+      { title: 'La macchina che si contraddice', sketch: 'contraddice', note: 'Il filo torna indietro passando da un NOT. Se non ci fosse il NOT sarebbe una memoria.' },
+      { title: 'Quanto corre', note: 'La freccia di un’auto batte una o due volte al secondo. L’orologio da polso 32.768 volte. Un telefono, miliardi di volte.' },
+      { title: 'Il disegno del tempo', sketch: 'ondaOrologio', wide: true, note: 'Si legge da sinistra a destra. Quando la riga è in alto vale 1, quando è in basso vale 0. La macchina batte solo finché la leva è su.' },
+    ],
+    real: 'a ogni battito tutti i pezzi di un computer fanno un passo insieme, come chi balla a tempo.',
+  },
+  {
+    id: 'CONTA', title: 'Contare i colpi', lock: ['comodino', 0], photo: 'CAMBIA', buttons: [0], start: [0], past: [[1], [0], [1], [0], [1]],
+    rule: 'CAMBIA si accende a un colpo e si spegne a quello dopo.',
+    blocks: [
+      { title: 'Dentro CAMBIA', plan: 'comodino', note: 'Il NOT mostra a FOTO il contrario di quello che ricorda. Così a ogni clic cambia.' },
+      { title: 'Tre in fila contano fino a sette', plan: 'tornello', lock: ['tornello', 0], wide: true, note: 'Quando uno si spegne dà un colpo al vicino: è il riporto.' },
+      { title: 'Il disegno del tempo', sketch: 'ondaConta', lock: ['tornello', 0], wide: true, note: 'Ogni riga va a metà velocità di quella sopra.' },
+      // sui fogli larghi sale accanto a «Dentro CAMBIA»
+      { title: 'Il pezzo CONTA', lock: ['dadoluce', 1], note: 'Sono tre CAMBIA in una scatola, con una gomma che riporta tutto a 0. Il 6 si scrive 1 1 0: un AND sui fili che valgono 4 e 2 se ne accorge, usa la gomma e si ricomincia.' },
+    ],
+    real: 'in un orologio da polso quindici CAMBIA in fila riducono 32.768 battiti a uno.',
+    dense: true,
+  },
+  // ---------- gli indirizzi e il programma ----------
+  {
+    id: 'indirizzo', title: 'L’indirizzo', dense: true, lock: ['cassetti', 0], start: [1, 0],
+    rule: 'Un numero dice quale cassetto aprire: è il suo indirizzo.',
+    blocks: [
+      { title: 'La macchina', plan: 'cassetti', wide: true, note: 'Ogni AND aspetta un indirizzo solo. Dove serve uno 0, il NOT lo fa diventare 1.' },
+      { title: TRUTH, wide: true, table: { levers: 2, cols: [['cerchio', 'cassetti', 0], ['quadrato', 'cassetti', 1], ['triangolo', 'cassetti', 2], ['cuore', 'cassetti', 3]] }, note: 'In ogni riga si apre un cassetto solo.' },
+      { title: 'Ogni leva raddoppia', sketch: 'cento' },
+      { title: 'Come il postino', note: 'Non bussa a tutte le porte: legge l’indirizzo e va dritto a quella giusta. Così trovare un cassetto fra mille è veloce quasi come trovarne uno fra quattro.' },
+    ],
+    real: 'con 32 fili si sceglie un cassetto fra più di quattro miliardi.',
+  },
+  {
+    id: 'MEMORIA', title: 'La memoria', lock: ['finestre', 0], photo: 'MEMORIA', buttons: [2], scene: 2,
+    rule: 'L’indirizzo dice dove, la luce dice che cosa, il pulsante scrive.',
+    blocks: [
+      { title: 'Due finestre', plan: 'dueFinestre', wide: true, note: 'A è l’indirizzo, B è la luce, C scrive. Scatta solo la FOTO della finestra scelta: l’altra non si accorge di niente.' },
+      {
+        title: 'Una storia', wide: true,
+        table: {
+          levers: 3, cols: [['alto', 'dueFinestre', 0], ['basso', 'dueFinestre', 1]],
+          story: [{ says: 'Luce in alto', levers: [1, 1, 0], tap: 2 }, { says: 'Vado in basso', levers: [0, 1, 0] }, { says: 'Luce in basso', levers: [0, 1, 0], tap: 2 }, { says: 'Buio in alto', levers: [1, 0, 0], tap: 2 }],
+        },
+      },
+      { title: 'Le immagini sono numeri', sketch: 'immagine', lock: ['finestre', 2], note: 'Ogni quadretto ha il suo indirizzo: 1 è acceso, 0 è spento.' },
+      { title: 'E se va via la corrente?', note: 'Questa memoria dimentica tutto. Per le foto e i giochi il telefono ne ha un’altra, fatta di NAND, che ricorda anche da spenta.' },
+    ],
+    dense: true,
+  },
+  {
+    id: 'programma', title: 'Il programma', lock: ['carillon', 0], photo: 'CASSETTI',
+    rule: 'Nei cassetti ci sono gli ordini. La macchina li apre in fila e li esegue.',
+    blocks: [
+      { title: 'Il carillon', sketch: 'carillon', wide: true, note: 'OROLOGIO batte, CONTA passa al numero dopo, e quel numero è l’indirizzo del cassetto da aprire.' },
+      { title: '«Fra Martino»', sketch: 'ordini' },
+      { title: 'Come lavora un computer', note: 'Prende l’ordine dal cassetto, lo esegue, passa al cassetto dopo. E ricomincia, miliardi di volte al secondo. Se cambi gli ordini cambia quello che fa: la macchina resta la stessa.' },
+      { title: 'Una scatola dentro l’altra', sketch: 'scatole', wide: true, note: 'Ogni macchina finita diventa un pezzo di quella dopo. Si parte da un ponte e si arriva a un computer.' },
+    ],
+    dense: true,
   },
   { id: 'ripasso', title: 'Ripasso', lock: ['and', 0], dense: true, blocks: [] },
   { id: 'invenzione', title: 'La mia invenzione', blocks: [] },

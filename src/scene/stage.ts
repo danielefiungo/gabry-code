@@ -171,7 +171,7 @@ export class Stage {
       rail: pierced(holesTexture(C.ivory, '#635f55', '#e4e0d4', 6)),
     };
 
-    this.temp = new WireActor(this.tw, 0.1);
+    this.temp = new WireActor(this.tw);
     this.temp.group.visible = false;
     const x = new Label(0.5, 0.5, 118).text('×', '#ffffff');
     x.position.z = 0.08;
@@ -803,6 +803,7 @@ export class Stage {
         this.wires.set(id(w), (a = new WireActor(this.tw)));
         this.deck.add(a.group);
       }
+      a.gauge(this.big(w.from));
       // mentre un pezzo si sposta i suoi fili sono morbidi; quando si posa tornano appoggiati
       const t = this.layout.shift.size || held && (partOf(w.from) === held || partOf(w.to) === held) ? null : tracks.get(id(w));
       if (t) a.track(t);
@@ -813,6 +814,10 @@ export class Stage {
       a.group.visible = !this.pulled(w) && (!this.layout.flagged(w) || w.selected || w.travel || w.from === v.pending || this.shown.from.includes(w.from));
     }
     this.drawFlags(list);
+  }
+  /** Da questa uscita parte la corrente grande? null: in questo livello non conta, o il filo non parte ancora da nessuna parte. */
+  private big(from: string | null) {
+    return from ? (this.view?.big?.includes(from) ?? null) : null;
   }
   /** Il filo che si sta staccando dal suo morsetto. */
   private pulled(w: { from: string; to: string }) {
@@ -1101,6 +1106,7 @@ export class Stage {
       if (t && t !== d.target) this.ev.drag('snap');
       d.target = t;
       const end = t ? this.pinAt(t) : d.p, a = this.pinAt(d.from), z = t ? WIRE_Z : 1;
+      this.temp.gauge(this.big(isOutput(d.from) ? d.from : t));
       if (isOutput(d.from)) this.temp.shape(a, end, WIRE_Z, z);
       else this.temp.shape(end, a, z, WIRE_Z);
       this.temp.set(t ? 1 : null, false, !t);
@@ -1294,13 +1300,14 @@ export class Stage {
     let i = 0;
     const ends = this.view?.digits ? 0.4 : 0; // non passare sopra le cifre dei morsetti
     for (const f of flows) {
+      const size = f.size ?? 1;
       const n = f.even ? Math.ceil(f.length / 0.52) : Math.max(1, Math.round(f.length / 0.52)), gap = f.even ? 0.52 / f.length : 1 / n;
       const off = this.calm ? 0 : ((this.time * 1.25) / f.length) % gap;
       for (let k = 0; k < n && i < BEADS; k++) {
         const t = Math.min(1, k * gap + off);
         if (t * f.length < ends || (1 - t) * f.length < ends) continue;
         f.at(t, tmp);
-        this.current.setMatrixAt(i++, m.makeTranslation(tmp.x, tmp.y, tmp.z));
+        this.current.setMatrixAt(i++, m.makeScale(size, size, size).setPosition(tmp));
       }
     }
     if (!this.calm || live) this.current.instanceMatrix.needsUpdate = true;

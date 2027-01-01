@@ -1,6 +1,8 @@
 // I disegni che non sono circuiti: la legenda, i simboli degli schemi veri, e i componenti visti da dentro.
 import * as draw from './parts';
 import { COLOR, Pad, arc, bend, rect, type P } from './pencil';
+import { simulate, type Bit, type Circuit, type State } from '../game/circuit';
+import { LEVELS } from '../game/levels';
 import type { Drawing } from './plans';
 
 const page = (w: number, h: number, f: (p: Pad) => void): Drawing => {
@@ -91,6 +93,130 @@ export const SKETCHES = {
     sign3(p, 226, 78, false);
     p.text('negli schemi', 226, 158, word);
   }),
+
+  // ---------- i numeri ----------
+  posti: () => page(300, 176, (p) => {
+    const write = (y: number, worth: string[], digits: string, sum: string) => {
+      worth.forEach((w, i) => {
+        const x = 62 + i * 88;
+        p.poly(rect(x - 24, y, 48, 36)).text(digits[i], x, y + 27, { s: 25, c: COLOR.pencil }).text(w, x, y - 7, word);
+        if (digits[i] === '1' && worth[0] === '4') p.fill(rect(x - 22, y + 2, 44, 32), COLOR.yellow, { gap: 5, o: 0.6 });
+      });
+      p.text(sum, 150, y + 56, word);
+    };
+    write(22, ['100', '10', '1'], '253', '200 + 50 + 3');
+    write(112, ['4', '2', '1'], '101', '4 + 0 + 1 = cinque');
+  }),
+  facce: () => page(440, 92, (p) => {
+    for (let n = 0; n < 8; n++) {
+      const x = 32 + n * 53.6, [a, b, c] = [n >> 2 & 1, n >> 1 & 1, n & 1], d = 11;
+      p.fill(rect(x - 21, 8, 42, 42), COLOR.gray, { o: 0.2 }).poly(rect(x - 21, 8, 42, 42));
+      // le quattro luci del dado: due coppie di angoli, i due di lato, quello in mezzo
+      const pips: P[] = [...(a ? [[-1, -1], [1, 1]] : []), ...(a | b ? [[1, -1], [-1, 1]] : []), ...(a & b ? [[-1, 0], [1, 0]] : []), ...(c ? [[0, 0]] : [])] as P[];
+      for (const [i, k] of pips) p.fill(arc(x + i * d, 29 + k * d, 4), COLOR.red, { gap: 2, w: 2.6, o: 0.95 });
+      p.text(`${a}${b}${c}`, x, 76, { s: 19 });
+    }
+  }),
+  colonne: () => page(300, 190, (p) => {
+    const sum = (x: number, a: string, b: string, out: string, carry: (string | null)[], say: string) => {
+      const col = (k: number) => x - k * 25;
+      carry.forEach((c, k) => c && p.curve(arc(col(k), 21, 9.5), { c: COLOR.red, w: 1.6 }).text(c, col(k), 27, { s: 17, c: COLOR.red }));
+      [[a, 58], [b, 86], [out, 124]].forEach(([t, y]) => [...(t as string)].reverse().forEach((c, k) => p.text(c, col(k), y as number, { s: 25, c: COLOR.pencil })));
+      p.text('+', col(2) - 12, 86, { s: 22, c: COLOR.pencil }).line([col(2) - 20, 97], [x + 14, 97], { w: 2.2 });
+      p.text(say, x - 26, 152, word);
+    };
+    sum(106, '27', '15', '42', [null, '1'], '27 + 15 = 42');
+    sum(244, '11', '11', '110', [null, '1', '1'], '3 + 3 = 6');
+    p.text('con dieci cifre', 80, 176, { ...word, c: COLOR.red }).text('con 0 e 1', 218, 176, { ...word, c: COLOR.red });
+  }),
+
+  regole: () => page(300, 190, (p) => {
+    [['0 + 0', '0', ''], ['0 + 1', '1', ''], ['1 + 1', '10', 'due'], ['1 + 1 + 1', '11', 'tre']].forEach(([a, b, c], i) => {
+      const y = 34 + i * 42;
+      p.text(a, 118, y, { s: 23, a: 'end', c: COLOR.pencil }).text('=', 140, y, { s: 23, c: COLOR.pencil });
+      // l'ultima cifra si scrive qui, quella prima è il riporto
+      [...b].reverse().forEach((d, k) => {
+        p.text(d, 186 - k * 21, y, { s: 23, c: k ? COLOR.red : COLOR.pencil });
+        if (k) p.curve(arc(186 - k * 21, y - 8, 11), { c: COLOR.red, w: 1.6 });
+      });
+      if (c) p.text(c, 214, y, { ...word, a: 'start' });
+    });
+  }),
+
+  // ---------- il tempo ----------
+  contraddice: () => page(300, 148, (p) => {
+    draw.lever(p, 30, 84, 0);
+    const pts: P[] = [[205, 72], [205, 24], [22, 24]];
+    p.line([43, 84], [103, 84]).line([172, 72], [245, 72]).line([205, 72], pts[1]).dot(205, 72, 3.4);
+    draw.gate(p, 136, 72, 'AND');
+    // il NOT sta sulla strada del ritorno, e guarda indietro
+    const back: P[] = [[166, 4], [122, 24], [166, 44]];
+    p.line([205, 24], [166, 24]).fill(back, COLOR.pink).poly(back).text('NOT', 152, 29, { s: 13, c: COLOR.pencil });
+    p.mask(arc(115, 24, 5.5)).curve(arc(115, 24, 5.5)).line([109, 24], [76, 24]).line([76, 24], [76, 60]).line([76, 60], [103, 60]);
+    draw.bulb(p, 262, 72, true, COLOR.orange);
+    p.text('freccia', 262, 113, { s: 15 });
+    p.text('esce 1, torna 0. Esce 0, torna 1…', 136, 138, word);
+  }),
+  ondaOrologio: () => waves(['leva', 'esce'], clock()),
+  ondaConta: () => waves(['colpi', 'vale 1', 'vale 2', 'vale 4'], counted(), ['1', '2', '3', '4', '5', '6', '7', '0']),
+
+  // ---------- gli ordini ----------
+  cento: () => page(300, 142, (p) => {
+    [['1', '2'], ['2', '4'], ['3', '8'], ['10', '1024']].forEach(([a, b], i) => {
+      const y = 24 + i * 33;
+      p.text(a === '1' ? '1 leva' : `${a} leve`, 104, y + 6, { s: 18, a: 'end' }).text(`${b} cassetti`, 178, y + 6, { s: 18, a: 'start' });
+      draw.arrow(p, 141, y, 40);
+    });
+  }),
+  immagine: () => page(300, 150, (p) => {
+    const rows = ['0110110', '1111111', '1111111', '0111110', '0011100', '0001000'], k = 19;
+    rows.forEach((r, j) => [...r].forEach((v, i) => {
+      p.text(v, 14 + i * k, 30 + j * k, { s: 17, c: v === '1' ? COLOR.red : COLOR.gray });
+      if (v === '1') p.fill(rect(164 + i * 18.5, 14 + j * k, 18, k), COLOR.red, { gap: 4, o: 0.75 });
+    }));
+    p.poly(rect(164, 14, 7 * 18.5, 6 * k), { w: 1.6 }).text('in memoria', 70, 146, word).text('sullo schermo', 229, 146, word);
+  }),
+  carillon: () => page(440, 128, (p) => {
+    const y = 48;
+    p.line([42, y], [64, y]).line([140, y - 12], [172, y - 12]).line([140, y], [140, y - 12]);
+    draw.lever(p, 26, y, 0);
+    for (const k of [0, 1, 2]) {
+      const dy = (k - 1) * 24;
+      p.line([256, y + dy], [284, y + dy]).line([380, y + dy], [400, y + dy]);
+    }
+    draw.box(p, 102, y, 'OROLOGIO');
+    draw.box(p, 214, y, 'CONTA');
+    draw.box(p, 332, y, 'CASSETTI');
+    ['Do', 'Re', 'Mi'].forEach((n, k) => p.text(n, 405, y + (k - 1) * 24 + 6, { s: 17, a: 'start', c: COLOR.pencil }));
+    p.text('batte il tempo', 102, 112, word).text('dice quale', 214, 112, word).text('dà l’ordine', 332, 112, word);
+  }),
+  ordini: () => page(300, 236, (p) => {
+    const orders = tune(), names = { 4: 'Do', 2: 'Re', 1: 'Mi' } as Record<number, string>;
+    p.text('indirizzo', 92, 18, word).text('ordine', 204, 18, word);
+    orders.forEach((n, i) => {
+      const y = 28 + i * 25.5;
+      p.text([4, 2, 1].map((k) => (i & k ? 1 : 0)).join(' '), 92, y + 18, { s: 18 });
+      p.fill(rect(160, y + 1, 88, 22), '#c08a4e', { o: 0.32 }).poly(rect(160, y + 1, 88, 22), { w: 1.5 }).text(names[n], 204, y + 18, { s: 18, c: COLOR.pencil });
+    });
+  }),
+  scatole: () => page(440, 196, (p) => {
+    const step = (a: P, b: P) => point(p, a, b);
+    draw.transistor(p, 46, 44, { closed: true, live: false, command: false, naughty: false });
+    draw.gate(p, 148, 44, 'AND');
+    draw.box(p, 262, 44, 'RICORDO');
+    draw.box(p, 386, 44, 'FOTO');
+    draw.box(p, 386, 146, 'CAMBIA');
+    draw.box(p, 270, 146, 'CONTA');
+    draw.box(p, 132, 146, 'MEMORIA');
+    step([86, 44], [110, 44]);
+    step([188, 44], [214, 44]);
+    step([308, 44], [345, 44]);
+    step([386, 76], [386, 117]);
+    step([344, 146], [316, 146]);
+    // dalla FOTO nasce anche la memoria
+    p.curve(bend([356, 76], [320, 96], [240, 82], [180, 112]), { c: COLOR.pen, w: 1.5 });
+    step([190, 106], [178, 114]);
+  }),
   transistorStrano: () => page(300, 172, (p) => {
     draw.transistor(p, 84, 72, { closed: true, live: false, command: false, naughty: true });
     p.line([84, 102], [84, 122]).text('nel gioco', 84, 158, word);
@@ -98,6 +224,51 @@ export const SKETCHES = {
     p.text('negli schemi', 226, 158, word);
   }),
 };
+
+/** «Fra Martino», com'è scritto nei cassetti del livello. */
+const tune = () => {
+  const l = LEVELS.find((x) => x.id === 'carillon')!;
+  return (l.kind === 'build' && l.rounds[0].notes) || [];
+};
+type Step = [levers: Bit[], beat?: boolean];
+/** Che cosa dicono questi fili, un istante dopo l'altro. */
+function film(circuit: Circuit, steps: Step[], wires: string[]): Bit[][] {
+  let state: State = simulate(circuit, [0]).state;
+  const shots = steps.map(([levers, beat]) => {
+    const run = simulate(circuit, levers, state, !!beat);
+    state = run.state;
+    return run.values;
+  });
+  return wires.map((w) => shots.map((v) => v[w] as Bit));
+}
+const part = (id: string, type: 'OROLOGIO' | 'CAMBIA') => ({ id, type, x: 0, y: 0 });
+/** La leva resta su per dieci battiti. */
+export const clock = () => film({ parts: [part('p1', 'OROLOGIO')], wires: [{ from: 'A', to: 'p1:0' }] }, [[[0]], [[0]], ...Array.from({ length: 10 }, (): Step => [[1], true]), [[0]], [[0]]], ['A', 'p1']);
+/** Otto colpi, contati da tre CAMBIA in fila. */
+export const counted = () =>
+  film(
+    { parts: [part('p1', 'CAMBIA'), part('p2', 'CAMBIA'), part('p3', 'CAMBIA')], wires: [{ from: 'A', to: 'p1:0' }, { from: 'p1', to: 'p2:0' }, { from: 'p2', to: 'p3:0' }] },
+    [...Array.from({ length: 8 }, (): Step[] => [[[1]], [[0]]]).flat(), [[0]]], ['A', 'p1', 'p2', 'p3'],
+  );
+/** Il disegno del tempo: una riga per filo, in alto è 1 e in basso è 0. Sotto, i numeri che si leggono dopo ogni colpo. */
+function waves(names: string[], rows: Bit[][], under: string[] = []) {
+  const left = 62, w = 440, k = (w - left - 8) / rows[0].length, top = 12, step = 42;
+  return page(w, top + rows.length * step + (under.length ? 20 : 0), (p) => {
+    rows.forEach((r, j) => {
+      const y = (v: Bit) => top + j * step + (v ? 0 : 24);
+      p.text(names[j], left - 12, y(0) - 4, { ...word, a: 'end' });
+      r.forEach((v, i) => {
+        const x = left + i * k;
+        if (i && r[i - 1] !== v) p.line([x, y(r[i - 1])], [x, y(v)]);
+        if (r[i - 1] === v) return;
+        let n = i;
+        while (r[n + 1] === v) n++;
+        p.wire([x, y(v)], [left + (n + 1) * k, y(v)], v === 1);
+      });
+    });
+    under.forEach((t, i) => p.text(t, left + (2 * i + 2) * k, top + rows.length * step + 10, { s: 19, c: COLOR.red }));
+  });
+}
 
 /** Una porta grande, con i nomi dei suoi fili. */
 function sign(t: draw.Shape) {

@@ -144,6 +144,15 @@ function spread(c: Circuit, from: string[], state: Record<string, Bit>): Set<str
   return live;
 }
 
+/**
+ * Le uscite da cui parte la corrente grande: la pila, e i ponti che la fanno proseguire. Contano i fili e non le leve: un ponte staccato la ferma, ma la strada resta sua.
+ * Da una leva e da una porta logica esce sempre quella piccola.
+ */
+export function powered(c: Circuit): string[] {
+  const reach = spread(c, ['P'], Object.fromEntries(c.parts.map((p) => [p.id, 1])));
+  return ['P', ...c.parts.filter((p) => p.type && !isLogic(p.type) && reach.has(p.id)).map((p) => p.id)];
+}
+
 export interface Run {
   /** null dove la macchina cambia idea di continuo: una cifra ferma direbbe il falso */
   values: Values;

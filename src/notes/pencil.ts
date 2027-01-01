@@ -8,7 +8,7 @@ export type Ink =
   | { t: string; x: number; y: number; s: number; c: string; a: 'start' | 'middle' | 'end' };
 
 export const COLOR = {
-  pencil: '#4a4550', pen: '#26418f', red: '#d8452f', yellow: '#ffc81f', lilac: '#a47fe6', green: '#5fc184', pink: '#f48fb1', coral: '#f0643f', sky: '#4fb0e6', gray: '#8d8893', paper: '#fffdf6',
+  pencil: '#4a4550', pen: '#26418f', red: '#d8452f', yellow: '#ffc81f', lilac: '#a47fe6', green: '#5fc184', pink: '#f48fb1', coral: '#f0643f', sky: '#4fb0e6', orange: '#f3953f', gray: '#8d8893', paper: '#fffdf6',
 };
 
 /** Numeri a caso ma sempre gli stessi, a partire da una scritta. */
@@ -127,6 +127,11 @@ export class Pad {
   wire(a: P, b: P, on: boolean) {
     if (on) this.ink.push({ d: shaky([a, b], 'giallo' + a.map(n) + b.map(n), 0.7), c: COLOR.yellow, w: 8.5, o: 0.75 });
     return this.line(a, b, { w: 2.1 });
+  }
+  /** un puntino tondo, piccolo */
+  spot(x: number, y: number, r = 2.3) {
+    this.ink.push({ d: `M${n(x)} ${n(y)}L${n(x + 0.1)} ${n(y)}`, c: COLOR.pencil, w: r * 2, o: 1 });
+    return this;
   }
   dot(x: number, y: number, r = 2.6) {
     this.ink.push({ d: `M${n(x - r / 2)} ${n(y)}L${n(x + r / 2)} ${n(y)}`, c: COLOR.pencil, w: r * 2, o: 1 });

@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Bit, Piece } from '../game/circuit';
-  import { PAGES, RECAP, type Lock, type Page } from '../notes/pages';
+  import { PAGES, RECAP, opening, type Lock, type Page } from '../notes/pages';
   import { COLOR, Pad } from '../notes/pencil';
   import { PLANS, answer, sketch } from '../notes/plans';
   import { SKETCHES } from '../notes/sketches';
@@ -19,19 +19,25 @@
     foot?: import('svelte').Snippet;
   } = $props();
 
-  let picked = $state<Bit[]>();
-  const levers = $derived<Bit[]>(picked ?? page.start ?? [0, 0]);
-  const flip = (i: number) => (picked = levers.map((v, k) => (k === i ? 1 - v : v) as Bit));
-  const pick = (r: Bit[]) => (picked = r.length > 1 ? r : [r[0], levers[1]]);
+  /** le mosse fatte fin qui: le macchine che ricordano le guardano tutte, le altre solo l'ultima */
+  let made = $state.raw<Bit[][]>();
+  const moves = $derived(made ?? opening(page));
+  const levers = $derived(moves[moves.length - 1]), past = $derived(moves.slice(0, -1));
+  const set = (i: number, v: Bit) => levers.map((x, k) => (k === i ? v : x));
+  /** un pulsante si preme e si lascia, una leva cambia posto */
+  const flip = (i: number) => (made = page.buttons?.includes(i) ? [...moves, set(i, 1), set(i, 0)] : [...moves, set(i, (1 - levers[i]) as Bit)]);
+  /** una riga della tabella: le leve che non nomina restano dove sono */
+  const pick = (path: Bit[][]) => (made = path.map((r) => levers.map((v, k) => r[k] ?? v)));
 
   const number = $derived(PAGES.indexOf(page) + 1);
   const open = $derived(has(page.lock));
   const live = $derived(open && page.blocks.some((b) => b.plan && has(b.lock)));
   const table = $derived(page.blocks.some((b) => b.table && has(b.lock)));
+  const hint = $derived(table ? 'Tocca un’altra riga, o una leva.' : page.buttons ? 'Tocca il pulsante: il disegno cambia.' : 'Tocca le leve: il disegno cambia.');
   const line = new Pad().line([2, 5], [298, 4], { c: COLOR.red, w: 2.6 }).ink;
   const squares = $props.id();
   const said = (id: keyof typeof PLANS) => {
-    const p = PLANS[id], out = answer(p, levers).slice(-p.lamps.length);
+    const p = PLANS[id], out = answer(p, levers, past).slice(-p.lamps.length);
     return `Disegno: ${p.lamps.map((l, i) => `${l.name} ${out[i] ? 'accesa' : 'spenta'}`).join(', ')}`;
   };
 </script>
@@ -56,7 +62,7 @@
 
     {#if page.id === 'indice'}
       <p class="owner">Questo quaderno è di <span></span></p>
-      <ol>
+      <ol style="--rows: {Math.ceil((PAGES.length - 1) / 2)}">
         {#each PAGES as p, i}
           {#if i}<li class={{ no: !has(p.lock) }}><button onclick={() => onpage(i)}><span>{has(p.lock) ? p.title : 'Pagina segreta'}</span><i></i><b>{i + 1}</b></button></li>{/if}
         {/each}
@@ -78,6 +84,7 @@
           <p>1 = su, acceso.<br />0 = giù, spento.</p>
           {#if has(['not', 0])}<p>La pallina bianca vuol dire «al contrario».</p>{/if}
           {#if has(['travestito', 1])}<p>Un NAND con gli ingressi uniti fa da NOT.</p>{/if}
+          {#if has(['indietro', 1])}<p>Un filo che torna indietro è una memoria.</p>{/if}
         </section>
       </div>
     {:else if page.id === 'invenzione'}
@@ -95,8 +102,8 @@
           <section class={{ wide: b.wide }}>
             <h3>{b.title}</h3>
             {#if has(b.lock)}
-              {#if b.table}<Truth t={b.table} levers={live ? levers : undefined} onpick={live ? pick : undefined} />{/if}
-              {#if b.plan}<Drawing d={sketch(PLANS[b.plan], levers)} label={said(b.plan)} onflip={flip} />{/if}
+              {#if b.table}<Truth t={b.table} moves={live ? moves : undefined} onpick={live ? pick : undefined} />{/if}
+              {#if b.plan}<Drawing d={sketch(PLANS[b.plan], levers, past)} label={said(b.plan)} onflip={flip} />{/if}
               {#if b.sketch}<Drawing d={SKETCHES[b.sketch]()} label={b.title ?? ''} />{/if}
               {#if b.note}<p>{b.note}</p>{/if}
             {:else}{@render secret(b.lock!)}{/if}
@@ -104,7 +111,7 @@
         {/each}
       </div>
       {#if page.real}<p class="real"><b>Nella vita vera:</b> {page.real}</p>{/if}
-      {#if live}<p class="tip">{table ? 'I disegni mostrano la riga cerchiata.' : ''} <span>{table ? 'Tocca un’altra riga, o una leva.' : 'Tocca le leve: il disegno cambia.'}</span></p>{/if}
+      {#if live}<p class="tip">{table ? 'I disegni mostrano la riga cerchiata.' : ''} <span>{hint}</span></p>{/if}
     {/if}
   {/if}
   <span class="num">{number}</span>
@@ -132,7 +139,7 @@
   .photo { position: absolute; right: 0; top: 0.3em; width: 9.4em; padding: 0.8em 0.6em; background: #fff; box-shadow: 0 0 0 1px #0001, 0 0.15em 0.5em #0004; rotate: 3deg; }
   .taped::after { content: ''; position: absolute; right: 3em; top: -0.5em; width: 3.6em; height: 1.4em; background: #e9d9a6b0; rotate: -4deg; }
 
-  .blocks { display: grid; grid-template-columns: 1fr; gap: calc(var(--q) * 2) 1.4em; }
+  .blocks { display: grid; grid-auto-flow: row dense; grid-template-columns: 1fr; gap: calc(var(--q) * 2) 1.4em; }
   .blocks p, .recap p { margin-top: calc(var(--q) * 0.6); }
   .real { margin-top: calc(var(--q) * 2); }
   .real b { font-weight: 400; color: #d8452f; }
@@ -146,7 +153,8 @@
 
   .owner { display: flex; gap: 0.5em; font-size: 1.2em; margin-bottom: var(--q); }
   .owner span { flex: 1; border-bottom: 2px dotted #8d8893; }
-  ol { list-style: none; margin: 0; padding: 0; }
+  /* su due colonne con la griglia: in stampa WebKit ignora `columns`, e l'indice usciva dal foglio */
+  ol { list-style: none; margin: 0; padding: 0; display: grid; align-content: start; column-gap: 2em; }
   li button { display: flex; align-items: baseline; gap: 0.5em; width: 100%; font: inherit; font-size: 1.15em; line-height: 1.2; color: inherit; background: none; box-shadow: none; padding: 0.3em 0.2em; min-height: 0; text-align: left; border-radius: 0.4em; }
   li i { flex: 1; border-bottom: 2px dotted #8d889399; }
   li b { font-weight: 400; }
@@ -170,11 +178,13 @@
   @container book (min-width: 560px) {
     .blocks, .recap { grid-template-columns: 1fr 1fr; }
     .wide { grid-column: 1 / -1; }
+    ol { grid-auto-flow: column; grid-template-rows: repeat(var(--rows), auto); grid-auto-columns: 1fr; }
   }
   @media print {
     .dense { --fs: 2.26cqw; }
     .blocks, .recap { grid-template-columns: 1fr 1fr; }
     .wide { grid-column: 1 / -1; }
+    ol { grid-auto-flow: column; grid-template-rows: repeat(var(--rows), auto); grid-auto-columns: 1fr; }
     .tip span, .secret button { display: none; }
   }
 </style>

@@ -1,5 +1,5 @@
 import {
-  ALL_GATES, GATES, LEVERS, ROWS, allWired, answers, cellsOf, currents, innerSources, inputsOf, ins, instant, isElectric, isGate, isLamp, isLever, isLogic, isMachine, isOutput, isTransistor, nameOf, outputs, outsOf, partOf, read, rowKey, signalOrder,
+  ALL_GATES, GATES, LEVERS, ROWS, allWired, answers, cellsOf, currents, innerSources, inputsOf, ins, instant, isElectric, isGate, isLamp, isLever, isLogic, isMachine, isOutput, isTransistor, nameOf, outputs, outsOf, partOf, powered, read, rowKey, signalOrder,
   isTimed, simulate, still, turns, wireId, type Bit, type Circuit, type Gate, type LeverCount, type Machine, type Part, type Piece, type Run, type Values, type Wire,
 } from './circuit';
 import { judge, type Verdict } from './judge';
@@ -1795,6 +1795,7 @@ export class Game {
       })).filter((w) => !spare(w)),
       // dove la macchina ricorda le palline servono solo alle domande: i fili di mezzo non hanno una colonna nel quaderno
       probes: ((this.recalls && q?.do !== 'cut') || this.def?.adds ? [] : this.inner).filter((id) => this.wires.some((w) => w.from === id && !isLamp(w.to))).map((id) => ({ id, letter: this.letter(id), value: v[id], on: this.probes.includes(id) })),
+      big: this.def?.weak ? powered(c) : null,
       digits: this.detailed,
       hidden: this.hidden,
       editable: this.editable,

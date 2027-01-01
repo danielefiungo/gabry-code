@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { currents, outputs, type Circuit, type Piece } from '../src/game/circuit';
+import { currents, outputs, type Bit, type Circuit, type Piece } from '../src/game/circuit';
 import { Game, LEVELS, levelIndex, type GameEvent } from '../src/game/game.svelte';
 import { CHAPTERS } from '../src/game/levels';
 
@@ -179,6 +179,26 @@ describe('le grandi macchine', () => {
     wire(g, 'A>p1:0 B>p1:1 p1>p2:1 P>p2:0 p2>L');
     expect(await test(g)).toBe(true);
     expect(g.hasTrick({ level: 'ascensore', star: 0 } as never)).toBe(true);
+  });
+
+  it('i fili sono grossi solo dove corre la corrente della pila', () => {
+    const g = start('ascensore');
+    wire(g, 'A>p1:0 B>p1:1 p1>p2:1 p2>L');
+    expect(g.view.big).toEqual(['P']); // il ponte non ha ancora la pila: da lì non parte niente di grande
+    wire(g, 'P>p2:0');
+    for (const row of [[0, 0], [1, 1]] as Bit[][]) {
+      g.setRow(row);
+      expect(g.view.big).toEqual(['P', 'p2']); // non dipende dalle leve
+    }
+    g.act('restart');
+    wire(g, 'A>p1:0 B>p1:1 p1>p2:0 P>p2:1 p2>L'); // scambiati: sulla strada passa il segnale debole
+    g.setRow([1, 1]);
+    expect([g.view.big, g.view.lamps[0].value]).toEqual([['P'], 0]);
+    g.act('restart');
+    wire(g, 'A>p1:0 B>p1:1 p1>p2:1 P>p2:0 p2>L p1>L'); // un filo dell’AND che arriva all’ascensore resta sottile
+    expect(g.view.big).toEqual(['P', 'p2']);
+    // dove la quantità non conta i fili sono tutti uguali
+    expect([start('passaggio').view.big, start('lavatrice').view.big]).toEqual([null, null]);
   });
 
   it('la lavatrice: due uscite, i pezzi li sceglie chi gioca', async () => {
