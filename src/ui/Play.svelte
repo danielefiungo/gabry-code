@@ -5,15 +5,21 @@
   import { COMPS, isGate, meaningOf, nameOf, type Piece } from '../game/circuit';
   import type { Game, Turn } from '../game/game.svelte';
   import type { Rect } from '../scene/stage';
+  import type { Round, Scene } from '../game/levels';
+  import Comic from './Comic.svelte';
   import Icon from './Icon.svelte';
   import LeverCard from './LeverCard.svelte';
   import MiniTable from './MiniTable.svelte';
   import Notebook from './Notebook.svelte';
+  import Melody from './Melody.svelte';
   import Prove from './Prove.svelte';
   import Star from './Star.svelte';
+  import Stories from './Stories.svelte';
+  import Sums from './Sums.svelte';
+  import Tune from './Tune.svelte';
   import { Cues, FADE } from './cues.svelte';
 
-  let { game, thumbs, controls, onhole, ondrag, ontidy, onsay, oncall }: {
+  let { game, thumbs, controls, onhole, ondrag, ontidy, onpanels, onsay, oncall }: {
     game: Game;
     thumbs: Record<Piece, string>;
     controls: import('svelte').Snippet;
@@ -21,6 +27,8 @@
     ondrag: (g: Piece, e: PointerEvent) => void;
     /** rimette in ordine i pezzi sul banco */
     ontidy: () => void;
+    /** disegna le vignette del fumetto */
+    onpanels: (r: Round, scenes: Scene[]) => string[];
     onsay: () => void;
     /** «tocca a te», per le cose che stanno sul banco */
     oncall: (t: Turn, strong: boolean) => void;
@@ -104,6 +112,11 @@
     void [bench, game.bookHidden];
     opened = false;
   });
+  // chi tocca una storia vuole vedere il banco; mentre si recita il quaderno si può riaprire
+  const reciting = $derived(!!game.telling);
+  $effect(() => {
+    if (reciting) opened = false;
+  });
   // un trucco nuovo non apre il quaderno da solo: si fa notare il suo pulsante
   $effect(() => {
     if (game.page === 'trucchi') untrack(() => bookButton && !opened && beckon(bookButton, true, 1600));
@@ -125,7 +138,7 @@
       order.querySelector('.move')?.animate([{ backgroundSize: still.matches ? '100% 100%' : '0% 100%' }, { backgroundSize: '100% 100%' }], { duration: 900, easing: 'ease-in-out' });
     },
     call: (t, strong) => {
-      const where = { action: `[data-act='${t.at[0]}']`, cards: '.cards [data-open]', tray: '.tray:not(.cards) button' }[t.kind as string];
+      const where = { action: `[data-act='${t.at[0]}']`, cards: '.cards [data-open]', tray: '.tray:not(.cards) button, .notes [data-free]' }[t.kind as string];
       if (!where) return oncall(t, strong);
       root.querySelectorAll(where).forEach((el, i) => beckon(el, strong, i * 90));
     },
@@ -153,6 +166,7 @@
   };
   const bench = $derived(game.view.key + '/' + game.round);
   $effect(() => {
+    if (game.comic) return; // si parla dopo il fumetto
     const now = { bench, stars: [...game.newStars], bubble: game.bubble, task: game.task, turn: game.turn };
     untrack(() => {
       if (now.stars.length) game.newStars = [];
@@ -182,18 +196,18 @@
 {#snippet peek()}
   <div class={{ peek: true, shut: game.bookHidden }} style:--rows={game.rows.length}>
     {#if game.bookHidden}<button onclick={() => game.openBook()}>Apri il quaderno</button>
-    {:else}<Prove {game} mini /><button class="cover" aria-label="Apri il quaderno grande" onclick={() => (opened = true)}></button>{/if}
+    {:else}{#if game.sheet === 'stories'}<Stories {game} mini />{:else if game.sheet === 'sums'}<Sums {game} mini />{:else if game.sheet === 'tune'}<Tune {game} mini />{:else}<Prove {game} mini />{/if}<button class="cover" aria-label="Apri il quaderno grande" onclick={() => (opened = true)}></button>{/if}
   </div>
 {/snippet}
 
-<div class={{ play: true, boxed: game.boxed, wide, loose: game.loose }} bind:this={root} style:--floor="{floor}px" style:--note="{[148, 168, 196][+(game.columns.length > 5) + +(game.columns.length > 7)]}px">
+<div class={{ play: true, boxed: game.boxed, wide, loose: game.loose, tune: game.sheet === 'tune' }} bind:this={root} style:--floor="{floor}px" style:--note="{[148, 168, 196][+(game.columns.length > 5) + +(game.columns.length > 7)]}px">
   <!-- la scheda di lavoro: che cosa c'è da fare, sempre qui -->
   <section class={{ order: true, done: game.finished }} bind:this={order}>
     <div class="text">
       {#if slim.current}
         {@render peek()}
       {:else}{#key game.title}<h2><small>{game.cur + 1}</small><b>{game.title}</b>{#if game.loose}<em>{game.parts.length === 1 ? '1 pezzo' : `${game.parts.length} pezzi`}</em>{/if}</h2>{/key}{/if}
-      <p class="task" aria-live="polite">{#if goal.why}{goal.why}{' '}{/if}<b class="move">{goal.move}</b></p>
+      <p class="task" aria-live="polite">{#if goal.why}{goal.why}{' '}{/if}<b class="move">{goal.move}</b>{#if game.def?.comic && !game.finished}{' '}<button class="again" disabled={game.busy} onclick={() => (game.comic = true)}><Icon name="comic" />Guarda</button>{/if}</p>
       {#if mystery}
         <div class="streak">Di fila {#each [0, 1, 2] as i}<u class={{ y: i < game.streak }}></u>{/each}</div>
       {/if}
@@ -214,6 +228,7 @@
   </nav>
   {#if lying.current}{@render peek()}{/if}
 
+  {#if game.comic}{#key bench}<Comic {game} {onpanels} />{/key}{/if}
   <div class="hole" bind:this={hole}></div>
   <div class="air" bind:this={air}>
     {#if cues.stars.length}
@@ -233,7 +248,9 @@
   </div>
 
   <!-- la cassetta: quello che si può prendere o scegliere -->
-  {#if game.cards.length || game.tray.length}
+  {#if game.sheet === 'tune'}
+    <section class="box" aria-label={game.boxLabel}><h3>{game.boxLabel}</h3><Melody {game} /></section>
+  {:else if game.cards.length || game.tray.length}
     <section class="box" aria-label={game.boxLabel}>
       <h3>{game.boxLabel}</h3>
       {#if game.cards.length}
@@ -299,6 +316,10 @@
   .task { font-size: 19px; line-height: 1.42; text-wrap: pretty; }
   /* la mossa da fare, ripassata con l'evidenziatore */
   .move { font-weight: 600; padding: 1px 3px; margin-inline: -3px; border-radius: 3px; background: linear-gradient(#ffe36e, #ffe36e) 0 0 / 100% 100% no-repeat; }
+  /* riapre il fumetto: è piccolo per stare in fondo alla frase, ma si tocca anche appena fuori */
+  .again { position: relative; display: inline-flex; align-items: center; gap: 5px; min-height: 0; margin-left: 4px; padding: 3px 10px 3px 7px; font-size: 0.8em; border-radius: 9px; background: var(--paper2); box-shadow: 0 2px 0 var(--edge); vertical-align: 1px; white-space: nowrap; }
+  .again::after { content: ''; position: absolute; inset: -9px -6px; }
+  .again :global(svg) { width: 17px; height: 17px; }
   .stamp { flex: none; margin-right: 6px; padding: 5px 14px 6px; font: 800 25px/1 Lexend, sans-serif; color: #1f7a49; border: 4px solid; border-radius: 9px; transform: rotate(-9deg); animation: stamp 0.34s cubic-bezier(0.5, 0, 0.9, 0.6) both; }
   @keyframes stamp { from { transform: rotate(-20deg) scale(2.6); opacity: 0; } }
   .streak { display: flex; gap: 6px; align-items: center; margin-top: 7px; font-size: 15px; }
@@ -423,7 +444,7 @@
     .actions:has(:nth-child(4)) .main { font-size: 15.5px; padding-inline: 8px; }
     .actions:has(:nth-child(4)) .main :global(svg) { display: none; }
     /* a lavoro finito la cassetta lascia il posto al banco */
-    .done ~ .box { display: none; }
+    .play:not(.tune) > .done ~ .box { display: none; }
     .actions:has(:nth-child(5)) button { font-size: 11.5px; padding-inline: 3px; }
     .actions:has(:nth-child(5)) .main { font-size: 15px; }
   }
@@ -449,6 +470,7 @@
     .peek.shut { width: 118px; }
     aside { position: absolute; z-index: 6; left: 0; right: 0; top: calc(52px + var(--safe-t)); max-height: calc(var(--floor) - 58px - var(--safe-t)); margin: 0; animation: drop 0.2s ease-out; }
     .box { margin-top: 8px; }
+    .tune .box { justify-self: stretch; width: auto; }
     .wide.loose .mean { display: none; }
     .wide.loose .tray button { padding: 4px 3px 7px; }
     .wide.loose .box { margin-top: 15px; }
@@ -456,6 +478,8 @@
     .tidy::after { content: ''; position: absolute; inset: -8px -8px -3px; }
   }
   @media (min-width: 360px) and (max-width: 599px) and (min-height: 521px) { .actions .main { white-space: nowrap; } }
+  /* «Sto provando…» accanto ad altri due pulsanti */
+  @media (max-width: 379px) and (min-height: 521px) { .actions .main { font-size: 17px; gap: 4px; } }
   @media (max-width: 599px) and (min-height: 521px) and (max-height: 699px) {
     .task { font-size: 15px; }
     .box { margin-top: 2px; padding: 6px 6px 9px; border-radius: 12px; }
@@ -522,6 +546,8 @@
   /* dove si costruisce da zero l'obiettivo sta sotto il taccuino: il banco arriva fino in cima */
   @media (max-height: 520px) and (orientation: landscape) {
     .wide { grid-template: 'nav hole book' auto 'box hole book' auto 'box hole order' auto 'box hole .' minmax(0, 1fr) 'act hole tidy' auto / 168px minmax(0, 1fr) var(--note); }
+    /* i pulsanti stanno in fondo alla loro colonna, accanto all'obiettivo: con tre file non devono allungare la pagina */
+    .wide .actions { grid-area: 3 / 1 / -1 / 2; align-self: end; }
     .tidy { grid-area: tidy; align-self: end; justify-self: end; width: 148px; max-width: 100%; min-height: 46px; margin-bottom: 3px; }
     .wide .order { margin-top: 2px; padding: 7px 9px 9px; }
     .wide .task { font-size: 13.5px; }
@@ -530,6 +556,11 @@
     .wide label { flex-wrap: wrap; gap: 3px 8px; margin-top: 6px; }
     .wide input { flex: 1 1 100%; }
     .wide .stamp { position: absolute; right: 8px; bottom: -27px; background: #fffdf6; }
+    /* le note stanno in fila sotto il banco, che qui si guarda e basta */
+    .tune { grid-template: 'nav hole book' auto 'act hole order' minmax(0, 1fr) 'box box order' auto / 168px minmax(0, 1fr) var(--note); }
+    .tune nav { align-self: start; }
+    .tune .actions { grid-area: act; }
+    .tune .box { padding-top: 13px; }
   }
   @media (max-height: 369px) and (orientation: landscape) {
     h3 { display: none; }

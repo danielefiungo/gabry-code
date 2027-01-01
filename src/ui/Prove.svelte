@@ -15,11 +15,11 @@
 </script>
 
 <!-- le prove già fatte: una riga per ogni modo di mettere le leve -->
-<table class={{ mini, tight, many: game.columns.length > 5, lots: game.columns.length > 7 }}>
-  <thead><tr>{#each game.columns as c, i (c.id + i)}<th class={{ hot: game.stepColumn === c.id }}>{head(c)}{#if c.sub && !mini && game.columns.length < 6}<br />{c.sub}{/if}</th>{/each}</tr></thead>
+<table class={{ mini, tight, tall: game.rows.length > 4, five: game.columns.length === 5, many: game.columns.length > 5, lots: game.columns.length > 7 }}>
+  <thead><tr>{#each game.columns as c, i (c.id + i)}<th class={{ hot: game.stepping(c) }}>{head(c)}{#if c.sub && !mini && game.columns.length < 6}<br />{c.sub}{/if}</th>{/each}</tr></thead>
   <tbody>
     {#each game.rows as r (rowKey(r))}
-      <tr class={{ now: rowKey(r) === rowKey(game.levers) }} onclick={() => mini || game.setRow(r)}>
+      <tr class={{ now: game.isNow(r) }} onclick={() => mini || game.setRow(r)}>
         {#each game.columns as c, i (c.id + i)}
           <td class={tint(c, r)}>{#if c.arrow}{game.cell(c, r) ? '→' : '←'}{:else}{game.cell(c, r) ?? '?'}{/if}</td>
         {/each}
@@ -55,6 +55,12 @@
     td { height: 29px; font-size: 17px; border-radius: 8px; }
   }
 
+  /* con tre leve le righe sono otto: più basse, perché il banco resti grande */
+  .tall { border-spacing: 5px 3px; }
+  .tall td { height: 34px; font-size: 18px; border-radius: 8px; }
+  @media (max-width: 899px) and (orientation: portrait), (max-width: 699px) and (min-height: 521px) { .tall td { height: 25px; font-size: 16px; } }
+  @media (max-height: 520px) and (orientation: landscape) { .tall td { height: 22px; font-size: 14px; } }
+
   table.mini { width: auto; table-layout: auto; border-spacing: 3px; }
   .mini th { font-size: 11.5px; padding: 0 1px; line-height: 1.05; }
   .mini th.hot { border-radius: 4px; }
@@ -62,6 +68,8 @@
   .mini.many td { min-width: 26px; }
   .mini.lots td { min-width: 18px; font-size: 13px; }
   .mini.lots th { font-size: 10.5px; }
+  .mini.tall { border-spacing: 3px 2px; }
+  .mini.tall td { height: 16px; min-width: 25px; font-size: 12px; border-radius: 5px; }
   .mini td.no { box-shadow: inset 0 0 0 3px var(--coral); }
   .mini td.no::after { right: -4px; top: -5px; width: 14px; height: 14px; font-size: 13px; line-height: 13px; }
   .mini tr.now td { outline-width: 2px; }
@@ -70,11 +78,14 @@
     table.mini { width: 100%; }
     .mini td { height: 24px; min-width: 22px; font-size: 15px; }
     .mini th { font-size: 11px; }
-    .mini.many { border-spacing: 2px 3px; }
-    .mini.many th { font-size: 10px; }
+    .mini.many, .mini.five { border-spacing: 2px 3px; }
+    .mini.five td { min-width: 18px; }
+    .mini.five th, .mini.many th { font-size: 10px; }
     .mini.many td, .mini.tight td { min-width: 14px; font-size: 13px; border-radius: 4px; }
     .mini.tight { border-spacing: 2px 3px; }
     .mini.tight th { font-size: 9.5px; padding: 0; }
     .mini.tight.many th { hyphens: auto; }
+    .mini.tall { border-spacing: 2px; }
+    .mini.tall td { height: 14px; min-width: 18px; font-size: 11.5px; border-radius: 4px; }
   }
 </style>

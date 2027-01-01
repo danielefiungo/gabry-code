@@ -10,11 +10,15 @@ const start = (id: string, random?: () => number) => {
   g.start(levelIndex(id));
   return g;
 };
-const tick = () => new Promise((r) => setTimeout(r, 40));
+/** Aspetta la fine della prova in corso, anche se il computer è lento. */
+const tick = async (g: Game) => {
+  do await new Promise((r) => setTimeout(r, 20));
+  while (g.busy);
+};
 const wire = (g: Game, list: string) => list.split(' ').forEach((w) => g.connect(...(w.split('>') as [string, string])));
 const test = async (g: Game) => {
   g.act('test');
-  await tick();
+  await tick(g);
   return g.phase === 'ok';
 };
 const PARK = ['ruota', 'fantasma', 'barattoli', 'tendone', 'cavalli', 'drago'];
@@ -200,7 +204,7 @@ describe('le grandi macchine', () => {
     expect(await test(g)).toBe(true);
   });
 
-  it('il razzo: un AND comanda due transistor, ed è l’ultimo livello', async () => {
+  it('il razzo: un AND comanda due transistor, e finisce il capitolo', async () => {
     const g = start('razzo'), events: GameEvent[] = [];
     g.on((e) => events.push(e));
     wire(g, 'A>p1:0 B>p1:1 p1>p2:1 p1>p3:1 P>p2:0 P>p3:0 p2>L2 p3>L1');
@@ -208,7 +212,7 @@ describe('le grandi macchine', () => {
     g.act('restart');
     wire(g, 'A>p1:0 B>p1:1 p1>p2:1 p1>p3:1 P>p2:0 P>p3:0 p2>L1 p3>L2');
     expect(await test(g)).toBe(true);
-    expect(g.actions.map((a) => a.id)).toEqual([]);
+    expect(g.actions.map((a) => a.id)).toEqual(['next']);
     expect(events.at(-1)).toBe('chapter');
     expect(g.message).toContain('Decollo!');
   });
@@ -236,5 +240,4 @@ it('i dodici livelli nuovi stanno nei loro due capitoli', () => {
     return LEVELS.slice(c.from, c.to).map((l) => l.id);
   };
   expect([of('Al luna park'), of('Le grandi macchine')]).toEqual([PARK, BIG]);
-  expect(LEVELS).toHaveLength(31);
 });

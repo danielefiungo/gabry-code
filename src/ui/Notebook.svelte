@@ -1,14 +1,24 @@
 <script lang="ts">
-  import { ALL_COMPS, ALL_GATES, COMPS, GATES, type Piece } from '../game/circuit';
+  import { ALL_COMPS, ALL_GATES, ALL_MACHINES, COMPS, GATES, type Comp, type Machine, type Piece } from '../game/circuit';
   import { LEVELS, TRICKS, levelIndex, type Game, type Page } from '../game/game.svelte';
   import MiniTable from './MiniTable.svelte';
   import Prove from './Prove.svelte';
+  import Sign from './Sign.svelte';
   import Star from './Star.svelte';
+  import Sums from './Sums.svelte';
+  import Stories from './Stories.svelte';
   import TrickPicture from './TrickPicture.svelte';
+  import Tune from './Tune.svelte';
   let { game, thumbs }: { game: Game; thumbs: Record<Piece, string> } = $props();
   const pages: [Page, string][] = [['prove', 'Prove'], ['pezzi', 'Pezzi'], ['trucchi', 'Trucchi'], ['stelle', 'Stelle']];
   const stars = $derived(game.stars(game.level.id));
-  const canProbe = $derived(game.inner.some((i) => !game.probes.includes(i)));
+  /** i segni usati nelle storie di questa macchina */
+  const signs = $derived(([
+    ['tap', 'un colpo di pulsante'], ['blink', 'lampeggia'], ['run', 'i numeri corrono'], ['still', 'resta fermo'], ['tune', 'suona tutte le note'],
+  ] as const).filter(([s]) => game.strips.some((x) => x.rows.some((r) => r.cells.some((c) => (s === 'tap' ? c.taps : c.mark === s))))));
+  /** prima le macchine che sono sul banco: servono adesso */
+  const others = $derived([...ALL_COMPS, ...ALL_MACHINES].filter((g) => !game.here(g))), here = $derived(ALL_MACHINES.filter(game.here));
+  const canProbe = $derived(game.sheet === 'table' && !game.recalls && game.inner.some((i) => !game.probes.includes(i)));
 </script>
 
 <section class="book" aria-label="Quaderno">
@@ -23,8 +33,13 @@
     </div>
     <!-- le prove restano sempre al loro posto; in verticale le altre pagine ci scendono sopra -->
     <div class={{ page: true, under: game.page !== 'prove' }}>
-        <Prove {game} />
-        <p class="key">{game.counting ? 'A e B: 1 = su, 0 = giù. Le altre colonne contano.' : '1 = su, acceso. 0 = giù, spento.'}</p>
+        {#if game.sheet === 'stories'}
+          <Stories {game} />
+          {#if game.def?.stories}<p class="key"><b>Tocca una storia</b> per vederla. Le caselle vuote dicono che cosa deve succedere.</p>{/if}
+          {#each signs as [sign, text]}<p class="key sign"><i><Sign name={sign} /></i>{text}</p>{/each}
+        {:else if game.sheet === 'tune'}<Tune {game} /><p class="key">Ogni colonna è un cassetto. Quando la leva è su, la macchina li apre in fila e poi ricomincia.</p>
+        {:else if game.sheet === 'sums'}<Sums {game} />{:else}<Prove {game} />{/if}
+        {#if game.sheet !== 'tune'}<p class="key">{game.def?.store ? 'A = 1 sono le finestre in alto, B = 1 quelle a destra. Le altre colonne: 1 = luce, 0 = buio.' : game.def?.adds ? 'A sinistra il primo numero (A e B), in alto il secondo (C e D). Tocca una casella per provare quel conto.' : game.counting ? 'A e B: 1 = su, 0 = giù. Le altre colonne contano.' : game.def?.tally ? 'Le leve: 1 = su, 0 = giù. Le altre colonne contano.' : '1 = su, acceso. 0 = giù, spento.'}</p>{/if}
         {#if game.columns.some((c) => c.arrow)}<p class="key arrow">→ = la freccia guarda la lampada.</p>{/if}
         {#if canProbe}<p class="key"><b>Tocca una pallina con la lettera</b>: quel filo entra nel quaderno.</p>{/if}
     </div>
@@ -33,6 +48,7 @@
     <div class="page sheet">
       {#if game.page === 'pezzi'}
         <div class="cards">
+          {#each here as g}{@render piece(g)}{/each}
           {#each ALL_GATES as g}
             <div>
               <img src={thumbs[g]} alt={g} />
@@ -40,19 +56,7 @@
               {#if game.knows(g)}<span>{GATES[g].meaning}</span>{:else}<button onclick={() => game.start(game.gateLevel(g))}>Livello {game.gateLevel(g) + 1}</button>{/if}
             </div>
           {/each}
-          {#each ALL_COMPS as g}
-            <div>
-              {#if game.knows(g)}
-                <img src={thumbs[g]} alt="" />
-                <b>{COMPS[g].name}</b>
-                <span>{COMPS[g].meaning}</span>
-                <span class="where">{COMPS[g].where}</span>
-              {:else}
-                <i class="secret">?</i>
-                <button onclick={() => game.start(game.gateLevel(g))}>Livello {game.gateLevel(g) + 1}</button>
-              {/if}
-            </div>
-          {/each}
+          {#each others as g}{@render piece(g)}{/each}
         </div>
       {:else if game.page === 'stelle'}
         {@render goals()}
@@ -70,6 +74,20 @@
     {/if}
   {/if}
 </section>
+
+{#snippet piece(g: Comp | Machine)}
+  <div>
+    {#if game.knows(g)}
+      <img src={thumbs[g]} alt="" />
+      <b>{COMPS[g].name}</b>
+      <span>{COMPS[g].meaning}</span>
+      <span class="where">{COMPS[g].where}</span>
+    {:else}
+      <i class="secret">?</i>
+      <button onclick={() => game.start(game.gateLevel(g))}>Livello {game.gateLevel(g) + 1}</button>
+    {/if}
+  </div>
+{/snippet}
 
 {#snippet goals()}
   <ul class="stars" aria-label="Stelle del livello">
@@ -93,6 +111,8 @@
   .tabs [data-tab='stelle'][aria-pressed='true'] { background: var(--wood); box-shadow: inset 0 0 0 2px var(--ink); }
   .under { display: none; }
   .key { font-size: 14px; margin: 6px 4px 0; line-height: 1.35; }
+  .sign { display: flex; align-items: center; gap: 7px; }
+  .sign i { flex: none; display: grid; place-items: center; width: 30px; height: 22px; border-radius: 6px; background: var(--deep); color: var(--on); }
   .cards { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 8px; text-align: center; font-size: 14px; line-height: 1.3; }
   .cards img { display: block; width: 92px; height: auto; margin: 0 auto 2px; }
   .cards span { display: block; margin-top: 5px; }

@@ -17,6 +17,11 @@ export const CHAPTER: Record<string, SongId[]> = {
   'Ripara e costruisci': ['cantiere', 'attrezzi', 'officina', 'curiosi'],
   'Dentro le scatole': ['lucine', 'detective', 'attrezzi'],
   'Le grandi macchine': ['avventura', 'giostra', 'attrezzi', 'lucine'],
+  'Numeri di luce': ['lucine', 'officina', 'curiosi'],
+  'La macchina che somma': ['attrezzi', 'cantiere', 'detective'],
+  'La macchina che ricorda': ['detective', 'lucine', 'giostra'],
+  'Il tempo': ['curiosi', 'giostra', 'officina'],
+  'La macchina che obbedisce': ['avventura', 'attrezzi', 'cantiere', 'curiosi'],
 };
 /** Quello che si sente dal titolo in poi, finché non si apre un livello. */
 export const HOME = CHAPTER['Scopri i pezzi'];

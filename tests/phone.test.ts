@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { partOf, type Wire } from '../src/game/circuit';
+import { partOf, type Machine, type Wire } from '../src/game/circuit';
 import { Game, LEVELS, levelIndex } from '../src/game/game.svelte';
+import { HEIGHT } from '../src/scene/boxes';
 import { Layout } from '../src/scene/layout';
 import { tidy } from '../src/scene/tidy';
 
@@ -169,7 +170,30 @@ describe('livelli con tanti fili sul telefono', () => {
       g.start(i, 0);
       return Array.from({ length: roundsOf(i) }, (_, r) => (g.start(i, r), phone(g, 0.9).band ? x.id : ''));
     });
-    expect([...new Set(wide)].filter(Boolean)).toEqual(['tuttonand', 'scale', 'guasto', 'inventa', 'somma', 'uguali', 'lavatrice']);
+    expect([...new Set(wide)].filter(Boolean)).toEqual(['tuttonand', 'scale', 'guasto', 'inventa', 'somma', 'uguali', 'lavatrice', 'dado', 'giudici', 'gommone', 'calcolatrice', 'matta', 'museo', 'primo', 'foto', 'freccia', 'comodino', 'tornello', 'dadoluce', 'biglie', 'cassetti', 'finestre', 'carillon']);
+  });
+});
+
+it('i morsetti di due pezzi diversi non si toccano, e nessuno finisce sopra un altro pezzo, in nessun formato', () => {
+  const formats: [number, boolean][] = [...PHONES.map((a): [number, boolean] => [a, true]), [1.2, false], [1.4, false], [1.6, false], [1.9, false]];
+  LEVELS.slice(levelIndex('foto')).forEach((x) => {
+    for (let r = 0; r < roundsOf(levelIndex(x.id)); r++) {
+      const g = new Game(false);
+      g.start(levelIndex(x.id), r);
+      for (const [aspect, small] of formats) {
+        const l = new Layout();
+        l.view = g.view;
+        l.resize(aspect, small);
+        const pins = l.pins().map((t) => ({ owner: t[0] === 'p' ? partOf(t) : t, at: l.pin(t) }));
+        const near = pins.flatMap((a, i) => pins.slice(0, i).filter((b) => a.owner !== b.owner).map((b) => Math.hypot(a.at[0] - b.at[0], a.at[1] - b.at[1])));
+        expect(Math.min(...near), `${x.id} ${r}, ${aspect}`).toBeGreaterThan(0.5);
+        for (const p of g.view.parts) {
+          const [x0, y0] = l.part(p), k = l.scaleOf(p.id), high = HEIGHT[p.type as Machine] ?? 1.44;
+          const over = pins.filter((q) => q.owner !== p.id && Math.abs(q.at[0] - x0) < 0.95 * k + 0.1 && Math.abs(q.at[1] - y0) < (high / 2) * k + 0.1).map((q) => q.owner);
+          expect([x.id, r, aspect, p.id, over]).toEqual([x.id, r, aspect, p.id, []]);
+        }
+      }
+    }
   });
 });
 

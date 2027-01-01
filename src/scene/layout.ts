@@ -1,4 +1,4 @@
-import { inputsOf, isLamp, isOutput, isTransistor, partOf, wireId } from '../game/circuit';
+import { LEVERS, inputsOf, isLamp, isLever, isOutput, isTransistor, outsOf, partOf, wireId } from '../game/circuit';
 import { TWIN, TWIN_LAMP, type View } from '../game/view';
 import { route, type Track } from './route';
 
@@ -12,6 +12,8 @@ export const RAIL = 0.7;
 const BAND = 2.55;
 const PIN_X = 1.16;
 const PIN_Y = 0.4;
+/** Le altezze dei morsetti su un lato di un pezzo, dall'alto in basso. */
+export const rowsOf = (n: number): number[] => ({ 1: [0], 2: [PIN_Y, -PIN_Y], 3: [0.64, 0, -0.64], 4: [0.93, 0.31, -0.31, -0.93] })[n] ?? [];
 /** I morsetti di leve e lampade stanno appena fuori dalla zona di lavoro: lo spazio dentro serve ai fili. */
 const OUT = 0.2;
 
@@ -60,12 +62,13 @@ export class Layout {
   fromTop(f: number) { return this.H / 2 - f * this.H; }
 
   get partScale(): number {
-    if (this.band && !this.view.loose) return 1; // pochi pezzi, ognuno al suo posto: possono essere grandi
+    if (this.band && !this.view.loose) return [1, 0.8, 0.8, 0.7][Math.max(0, Math.min(3, this.view.parts.length - 3))]; // pochi pezzi, ognuno al suo posto: possono essere grandi
     if (this.band) return [0.84, 0.8, 0.76, 0.72, 0.69, 0.66][Math.max(0, Math.min(5, this.view.parts.length - 4))];
     if (this.view.loose) return (this.narrow ? 0.75 : 0.9) * this.crowd;
     if (this.view.parts.filter((p) => p.id !== TWIN).length === 1) return this.narrow ? 1.2 : 1.4;
-    if (this.fan) return this.narrow ? 0.8 : 1;
-    return this.narrow ? 0.86 : 1.04;
+    const many = this.view.parts.length > 5 ? 0.88 : 1;
+    if (this.fan) return (this.narrow ? 0.8 : 1) * many;
+    return (this.narrow ? 0.86 : 1.04) * many;
   }
   /** Sul banco libero i pezzi sono grandi finché sono pochi: da cinque in su si stringono per lasciare posto ai fili. */
   get crowd() {
@@ -80,10 +83,10 @@ export class Layout {
   scaleOf(id: string) {
     return id === TWIN ? (this.narrow ? 0.8 : 0.92) : this.partScale;
   }
-  /** Due leve e due colonne di pezzi: davanti alla prima i fili di A e di B si incrociano, e ci vuole un corridoio. */
+  /** Più leve e due colonne di pezzi: davanti alla prima i fili di A e di B si incrociano, e ci vuole un corridoio. */
   private get fan() {
     const v = this.view;
-    return !v.loose && v.levers.length === 2 && v.parts.some((p) => p.x === 0) && v.parts.some((p) => p.x === 1);
+    return !v.loose && v.levers.length > 1 && v.parts.some((p) => p.x === 0) && v.parts.some((p) => p.x === 1);
   }
   /** Distanza dei pezzi dal bordo sinistro e da quello destro della zona di lavoro. */
   private get margins(): [number, number] {
@@ -98,18 +101,48 @@ export class Layout {
   /** Le leve con un nome lo portano di fianco: nella striscia sotto non c'è posto. */
   get named() { return this.view.levers.some((l) => l.label.length); }
   lever(i: number): XY {
-    if (this.band) return [0.85 - this.W / 2 + i * (this.named ? 2.95 : 1.3), this.H / 2 - 1.18];
-    const f = this.view.levers.length === 1 ? 0.47 : this.view.loose ? [0.2, this.view.free ? 0.52 : 0.6][i] : [0.25, 0.68][i];
+    const n = this.view.levers.length;
+    if (this.band) return [0.85 - this.W / 2 + i * this.pace + (n > 3 && i > 1 ? 0.3 : 0), this.H / 2 - 1.18]; // con quattro leve i numeri sono due, uno ogni due leve
+    const f = n === 1 ? 0.47 : n === 3 ? [0.17, 0.46, 0.75][i] : n === 4 ? [0.15, 0.355, 0.605, 0.81][i] : this.view.loose ? [0.2, this.view.free ? 0.52 : 0.6][i] : [0.25, 0.68][i];
     return [this.left - this.LW * 0.52, this.fromTop(f)];
   }
+  /** Da una leva all'altra, nella striscia in alto. */
+  private get pace() {
+    if (this.view.levers.length < 3) return this.named ? 2.95 : 1.3;
+    return !this.named || this.view.levers.length > 3 ? 1.2 : this.view.lamps.length > 1 ? 1.75 : 2.15;
+  }
+  /** Dove sta il nome della leva: nella striscia di fianco, a metà strada dalla prossima. 0 = sotto. Con quattro leve sono puntini, e stanno a sinistra. */
+  get beside() {
+    if (this.view.levers.length > 3) return this.band ? -0.8 : -0.95;
+    if (!this.band) return 0;
+    return this.view.levers.length < 3 ? 1.5 : this.pace / 2 / this.leverScale;
+  }
+  /** Con tre o quattro leve ognuna è un po' più piccola: devono starci anche i nomi. */
+  get leverScale() {
+    const n = this.view.levers.length;
+    if (this.band) return n > 2 ? 0.78 : 0.86;
+    return (this.narrow ? 0.98 : 1.08) * (n > 3 ? 0.68 : n > 2 ? 0.84 : 1);
+  }
   lamp(id: string): XY {
+    const v = this.view;
+    if (this.band && (v.show || v.lamps.length > 2)) return [this.W / 2 - 0.62 - (v.lamps.length - 1 - v.lamps.findIndex((l) => l.id === id)) * 0.98, this.H / 2 - 1.98];
+    if (v.show) return [this.right + (this.narrow ? 0.84 : 0.92), this.fromTop(v.lamps.find((l) => l.id === id)!.at!)];
     if (this.band) return [this.W / 2 - (id === 'L1' ? 0.95 : id === 'L2' ? 2.55 : 1.3), this.H / 2 - 0.88];
     const at = this.view.lamps.find((l) => l.id === id)?.at;
     return [this.W / 2 - this.RW * 0.48, this.fromTop(at ?? (id === 'L1' ? 0.17 : id === 'L2' ? 0.5 : id === TWIN_LAMP ? 0.875 : 0.47))];
   }
+  /** L'oggetto che raccoglie tutte le lampade, e quanto è grande. */
+  get showcase(): { at: XY; scale: number } {
+    if (this.band && this.view.levers.length > 3) return { at: [1.14, this.H / 2 - 1.24], scale: 0.62 }; // tra le leve, che lì non hanno il nome di fianco, e le tesserine
+    if (this.band) return { at: [this.W / 2 - 0.62 - (this.view.lamps.length - 1) * 0.49, this.H / 2 - 0.82], scale: 0.5 };
+    // con due lampade in mezzo non c'è nessuna tesserina: l'oggetto può allargarsi
+    const wide = this.RW - (this.view.lamps.length < 3 ? 0.5 : this.view.lamps.length < 4 ? 1.3 : 1.22);
+    return { at: [this.W / 2 - 0.12 - wide / 2, 0], scale: wide / 2.6 };
+  }
   part(p: { id?: string; x: number; y: number }): XY {
     const [m, n] = this.margins, [a, b] = this.rows, [dx, dy] = this.shift.get(p.id ?? '') ?? [0, 0];
-    return [this.left + m + p.x * (this.right - this.left - m - n) + dx, a - p.y * (a - b) + dy];
+    const low = this.band && this.H < 9 && this.view.low?.[this.view.parts.findIndex((q) => q.id === p.id)], [x, y] = low || [p.x, p.y];
+    return [this.left + m + x * (this.right - this.left - m - n) + dx, a - y * (a - b) + dy];
   }
   /** La prima e l'ultima fila di pezzi. Nella striscia alta, sopra la prima passano i fili delle lampade. */
   private get rows(): [number, number] {
@@ -137,7 +170,11 @@ export class Layout {
   /** Quanti ingressi mostra un pezzo: il posto vuoto ne ha quanti le leve. */
   inputs(p: View['parts'][number]) {
     if (this.bridge(p) || p.box) return 2;
-    return p.type ? inputsOf(p.type) : this.view.levers.length;
+    return p.type ? inputsOf(p.type) : Math.min(2, this.view.levers.length);
+  }
+  /** Mezza altezza di un pezzo: chi ha più di due morsetti per lato è più alto. */
+  private tall(p: View['parts'][number]) {
+    return p.type === 'CONTA' || p.type === 'CASSETTI' ? 1.05 : p.type === 'MEMORIA' ? 1.25 : 0.72;
   }
   /** Il pezzo sotto il dito. Il corpo serve sempre a spostarlo; i morsetti si prendono da fuori, dove c'è posto per il dito. */
   grab([x, y]: XY): string | null {
@@ -189,12 +226,16 @@ export class Layout {
   }
   /** Un filo che parte da una leva, dove le leve hanno le bandierine. */
   flagged(w: { from: string }) {
-    return this.band && (w.from === 'A' || w.from === 'B');
+    return this.band && isLever(w.from);
   }
   /** Il centro della bandierina, attaccata al morsetto. */
   flag(to: string): XY {
     const [x, y] = this.pin(to);
-    return [x - 0.82 * this.partScale, y];
+    return this.below(to) ? [x, y - 0.8] : [x - 0.82 * this.partScale, y];
+  }
+  /** Con più di due lampade in fila la bandierina sta sotto il morsetto: di fianco c'è quello vicino. */
+  below(to: string) {
+    return this.band && isLamp(to) && this.view.lamps.length > 2;
   }
   /** Le strade dei fili appoggiati sulla breadboard. */
   tracks(wires: { from: string; to: string }[]): Map<string, Track> {
@@ -202,7 +243,7 @@ export class Layout {
     if (!laid.length) return new Map();
     return route(laid.map((w) => ({ id: wireId(w), net: w.from, a: this.pin(w.from), b: this.pin(w.to) })), {
       boxes: [
-        ...this.view.parts.map((p) => ({ x: this.part(p)[0], y: this.part(p)[1], w: 1.02 * this.scaleOf(p.id), h: 0.72 * this.scaleOf(p.id) })),
+        ...this.view.parts.map((p) => ({ x: this.part(p)[0], y: this.part(p)[1], w: 1.02 * this.scaleOf(p.id), h: this.tall(p) * this.scaleOf(p.id) })),
         ...wires.filter((w) => this.flagged(w)).map((w) => ({ x: this.flag(w.to)[0] - 0.1 * s, y: this.flag(w.to)[1], w: 0.42 * s, h: 0.3 * s })),
       ],
       pins: this.pins().map((t) => ({ x: this.pin(t)[0], y: this.pin(t)[1], r: 0.4 * (t[0] === 'p' ? k : 1), dir: t === 'P' || isOutput(t) ? 1 : -1 })),
@@ -211,9 +252,9 @@ export class Layout {
     });
   }
   pin(t: string, at?: XY): XY {
-    if (this.band && (t === 'A' || t === 'B')) return [this.lever(t === 'A' ? 0 : 1)[0], this.top - 0.3];
+    if (this.band && isLever(t)) return [this.lever(LEVERS.indexOf(t))[0], this.top - 0.3];
     if (this.band && isLamp(t)) return [this.lamp(t)[0], this.top - 0.3];
-    if (t === 'A' || t === 'B') return [this.left - OUT, this.lever(t === 'A' ? 0 : 1)[1]];
+    if (isLever(t)) return [this.left - OUT, this.lever(LEVERS.indexOf(t))[1]];
     if (t === 'P') return [this.battery[0] + 1.05, this.battery[1]];
     if (isLamp(t)) return [this.right + OUT, this.lamp(t)[1]];
     const p = this.view.parts.find((p) => p.id === partOf(t));
@@ -221,15 +262,16 @@ export class Layout {
     const [x, y] = at ?? this.part(p);
     const s = this.scaleOf(p.id);
     const n = t.split(':')[1];
-    if (n === undefined) return [x + PIN_X * s, y + (this.bridge(p) ? PIN_Y * s : 0)];
-    return [x - PIN_X * s, y + (this.inputs(p) === 1 && n === '0' ? 0 : (n === '0' ? 1 : -1) * PIN_Y * s)];
+    const outs = outsOf(p);
+    if (n === undefined) return [x + PIN_X * s, y + (this.bridge(p) ? PIN_Y : rowsOf(outs.length)[outs.indexOf(t)]) * s];
+    return [x - PIN_X * s, y + rowsOf(this.inputs(p))[Number(n)] * s];
   }
   pins(): string[] {
     return [
-      ...this.view.levers.map((_, i) => 'AB'[i]),
+      ...this.view.levers.map((_, i) => LEVERS[i]),
       ...(this.view.battery ? ['P'] : []),
       ...this.view.lamps.map((l) => l.id),
-      ...this.view.parts.flatMap((p) => [p.id, p.id + ':0', ...(this.inputs(p) === 2 ? [p.id + ':1'] : [])]),
+      ...this.view.parts.flatMap((p) => [...outsOf(p), ...rowsOf(this.inputs(p)).map((_, n) => `${p.id}:${n}`)]),
     ];
   }
 }

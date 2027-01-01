@@ -1,8 +1,9 @@
 import {
-  ALL_GATES, GATES, ROWS, allWired, currents, innerSources, inputsOf, isElectric, isGate, isLamp, isOutput, isTransistor, outputs, partOf, read, rowKey, signalOrder,
-  simulate, turns, wireId, type Bit, type Circuit, type Gate, type Part, type Piece, type Values, type Wire,
+  ALL_GATES, GATES, LEVERS, ROWS, allWired, answers, cellsOf, currents, innerSources, inputsOf, ins, instant, isElectric, isGate, isLamp, isLever, isLogic, isMachine, isOutput, isTransistor, nameOf, outputs, outsOf, partOf, read, rowKey, signalOrder,
+  isTimed, simulate, still, turns, wireId, type Bit, type Circuit, type Gate, type LeverCount, type Machine, type Part, type Piece, type Run, type Values, type Wire,
 } from './circuit';
-import { CHAPTERS, LEVELS, TRICKS, type ExploreLevel, type Level, type Output, type Question, type Round, type Trick } from './levels';
+import { judge, type Verdict } from './judge';
+import { CHAPTERS, LEVELS, TRICKS, type ExploreLevel, type Level, type Output, type Question, type Round, type Scene, type Trick } from './levels';
 import { emptySave, loadSave, writeSave, type SaveData } from './save';
 import { TWIN, TWIN_LAMP, type View } from './view';
 
@@ -12,6 +13,8 @@ export type GameEvent =
   | 'lever' | 'connect' | 'cut' | 'place' | 'remove' | 'pick' | 'right' | 'wrong' | 'star' | 'step' | 'off' | 'box' | 'open' | 'probe' | 'tap' | 'turn'
   /** un pezzo imparato: va a finire nel quaderno */
   | 'earn'
+  /** una nota messa in un cassetto */
+  | 'do' | 're' | 'mi'
   /** fine di un giro, di un livello, di un capitolo */
   | 'win' | 'level' | 'chapter';
 export interface Action {
@@ -50,16 +53,40 @@ export interface Turn {
   late?: boolean;
 }
 
+export interface StripCell {
+  /** undefined = non ancora visto; null = la macchina non si decide */
+  value: number | null | undefined;
+  /** quello che deve fare */
+  goal?: number;
+  /** quello che deve fare, dove un numero non basta a dirlo */
+  mark?: 'blink' | 'still' | 'run' | 'tune';
+  /** un pulsante premuto e lasciato, tante volte */
+  taps?: number;
+  wrong?: boolean;
+}
+/** Una striscia del quaderno: il tempo va da sinistra a destra, una colonna per momento. */
+export interface Strip {
+  name: string;
+  rows: { head: string; cells: StripCell[] }[];
+  /** la colonna di questo momento */
+  now: number | null;
+  /** true = tutta giusta, false = c'è un errore, null = ancora da provare */
+  right: boolean | null;
+}
+
 /** Una prova da scegliere: posizione delle leve, o valore di un filo. out si scopre toccandola. */
 export interface Card {
   levers: Bit[];
   wire?: Bit;
   out: Bit | null;
+  /** il numero che fa la macchina, dove si conta */
+  count?: number;
 }
 
 const MYSTERY: Gate[] = ['AND', 'OR', 'NAND'];
 const LEVEL_OF: Record<Exclude<Piece, 'FILO'>, string> = {
-  AND: 'and', OR: 'or', NOT: 'not', NAND: 'nand', DIODO: 'diodo', LED: 'led', NPN: 'transistor', PNP: 'dispettoso',
+  AND: 'and', OR: 'or', NOT: 'not', NAND: 'nand', DIODO: 'diodo', LED: 'led', NPN: 'transistor', PNP: 'dispettoso', PIU: 'gommone',
+  RICORDO: 'foto', FOTO: 'comodino', CAMBIA: 'tornello', OROLOGIO: 'dadoluce', CONTA: 'dadoluce', MEMORIA: 'finestre', CASSETTI: 'carillon',
 };
 /** La lampada dei livelli di scoperta. Nel diodo b è la freccia, nel transistor è il comando: servono tutti e due. */
 const explored = (g: ExploreLevel['gate'], a: Bit, b: Bit): Bit => (g === 'FILO' ? a : isGate(g) ? GATES[g].f(a, b) : ((a & b) as Bit));
@@ -67,21 +94,26 @@ const twoLevers = (g: ExploreLevel['gate']) => g !== 'FILO' && (!isGate(g) || GA
 const lit = (v: number) => (v ? 'accesa' : 'spenta');
 /** Gli oggetti con il nome che non vuole «la»: chi riceve la corrente, e dove arriva. */
 const ARTICLES: Record<string, [string, string]> = {
+  allarme: ['L’', 'all’'], sportello: ['Lo ', 'allo '], carillon: ['Il ', 'al '], dado: ['Il ', 'al '], sipario: ['Il ', 'al '], cartello: ['Il ', 'al '],
   antifurto: ['L’', 'all’'], autolavaggio: ['L’', 'all’'], ascensore: ['L’', 'all’'], campanello: ['Il ', 'al '], drago: ['Il ', 'al '],
 };
 const the = (name: string) => (ARTICLES[name]?.[0] ?? 'La ') + name;
 const toThe = (name: string) => (ARTICLES[name]?.[1] ?? 'alla ') + name;
 const same = (a: string, b: Bit[]) => a === rowKey(b);
+/** I quattro posti della MEMORIA, che sul banco sono finestre. */
+const PLACES = ['in basso a sinistra', 'in basso a destra', 'in alto a sinistra', 'in alto a destra'];
 /** Il tempo per leggere una frase con calma, a sette anni. */
 export const reading = (s: string) => 900 + s.split(' ').length * 550;
 
 export const levelIndex = (id: string) => LEVELS.findIndex((l) => l.id === id);
-/** Le leve sono A e B, i fili di mezzo proseguono con C, D, E… */
-export const wireLetter = (id: string) => String.fromCharCode(66 + Number(id.slice(1)));
+/** I fili di mezzo proseguono dopo le leve: con A e B sono C, D, E…, con tre leve si parte da D. */
+export const wireLetter = (id: string, levers = 2) => String.fromCharCode(64 + Math.max(2, levers) + Number(id.slice(1)));
 
 export class Game {
   save: SaveData = $state(emptySave());
   screen: 'start' | 'map' | 'play' | 'notes' = $state('start');
+  /** il fumetto che spiega l'obiettivo sta sopra il banco */
+  comic = $state(false);
   cur = $state(0);
   round = $state(0);
   phase: Phase = $state('try');
@@ -90,6 +122,31 @@ export class Game {
   wires: Wire[] = $state([]);
   /** risultato visto per ogni riga già provata; null = la macchina non si decide */
   seen: Record<string, number | null> = $state({});
+  /** nelle macchine che ricordano: com'è rimasto ogni pezzo dopo l'ultima mossa */
+  private memory: Record<string, Bit> = $state.raw({});
+  /** quello che la macchina ha fatto in ogni scena delle storie già provate, un bit per lampada */
+  private told: Verdict[][] = $state.raw([]);
+  /** la storia che si sta recitando, e a che scena è arrivata (-1 = sta per cominciare) */
+  telling: { story: number; scene: number } | null = $state.raw(null);
+  /** le ultime mosse di chi gioca, dove non ci sono storie */
+  private diary: { levers: Bit[]; out: number | null }[] = $state.raw([]);
+  /** l'orologio del banco, dove la macchina vive nel tempo */
+  private clock: ReturnType<typeof setInterval> | undefined;
+  /** il gioco è in secondo piano: il tempo della macchina si ferma */
+  asleep = false;
+  /** quando è stato premuto un pulsante: un tocco veloce deve vedersi lo stesso */
+  private pressed = 0;
+  /** chiude subito il colpo di prima, se il pulsante non è ancora tornato su */
+  private lift: (() => void) | null = null;
+  /** che cosa c'era nella MEMORIA quando è arrivata la domanda */
+  private found: Bit[] = [];
+  /** le biglie scese da quando la macchina è partita, se lo sportello è aperto, e da quanti battiti è fermo */
+  private poured = $state(0);
+  private gate = { open: false, idle: 0 };
+  /** quanti cassetti sono già suonati di fila */
+  private played = $state(0);
+  /** quanti cassetti si sono già ascoltati, di fila */
+  get heard() { return this.played; }
   probes: string[] = $state([]);
   page: Page = $state('prove');
   note: Note | null = $state.raw(null);
@@ -124,6 +181,9 @@ export class Game {
   /** chi preme durante un collaudo vuole vedere subito come va a finire */
   private hurry = false;
   private skip = () => {};
+  /** la storia andata storta nell'ultimo collaudo, e quelle già viste finire bene */
+  private slip: number | null = null;
+  private rehearsed = new Set<number>();
   /** l'interno della scatola, mentre è chiusa */
   private opened: Circuit | null = $state(null);
   inside = $state(false);
@@ -174,8 +234,9 @@ export class Game {
   def: Round | null = $derived(this.level.kind === 'build' ? this.level.rounds[this.round] : this.level.kind === 'explore' && this.round ? this.level.use! : null);
   /** Dopo l'esplorazione il pezzo si mette al lavoro: da lì in poi il banco si comporta come quelli da costruire. */
   mode: Level['kind'] = $derived(this.def ? 'build' : this.level.kind);
-  leverCount: 1 | 2 = $derived(this.def ? this.def.levers : this.level.kind === 'explore' ? (twoLevers(this.level.gate) ? 2 : 1) : 2);
-  rows = $derived(ROWS[this.leverCount]);
+  leverCount: LeverCount = $derived(this.def ? this.def.levers : this.level.kind === 'explore' ? (twoLevers(this.level.gate) ? 2 : 1) : 2);
+  /** le righe del quaderno: un modo di mettere le leve, oppure un posto della MEMORIA */
+  rows = $derived(ROWS[this.def?.store ? 2 : this.leverCount]);
   free = $derived(this.level.kind === 'free');
   /** i pezzi si aggiungono, si spostano e si tolgono */
   loose = $derived(this.free || !!this.def?.loose);
@@ -195,11 +256,21 @@ export class Game {
     wires: this.wires,
     ...(this.def?.weak && { weak: true }),
   });
+  /** la lampada non dipende solo dalle leve, ma anche da quello che è successo prima: un filo può tornare indietro */
+  recalls = $derived(!!this.def?.stories || !!this.def?.memory);
+  /** il tempo passa anche se nessuno tocca niente */
+  alive = $derived(!!this.def?.beat);
+  /** solo porte logiche, e il tempo: a ogni battito ognuna risponde a quello che ha ricevuto nel battito prima */
+  private raw = $derived(this.alive && this.parts.every((p) => isGate(p.type)));
+  /** che cosa c'è nella pagina delle prove */
+  sheet: 'stories' | 'sums' | 'tune' | 'table' = $derived(this.def?.compose ? 'tune' : this.recalls && !this.def?.store ? 'stories' : this.def?.adds ? 'sums' : 'table');
+  /** i cassetti con le note, da guardare o da riempire */
+  drawers: number[] | null = $derived(this.parts.find((p) => p.type === 'CASSETTI')?.notes ?? null);
   /** il banco dei componenti veri */
   electric = $derived(isElectric(this.circuit));
   private many: Output[] | null = $derived(this.def?.lamps ?? null);
   lamps = $derived(this.many ? this.many.map((l) => l.id) : this.counting ? ['L1', 'L2'] : this.free ? ['L2'] : ['L']);
-  inner = $derived(this.detailed ? innerSources({ parts: this.parts, wires: this.whole ?? this.wires }) : []);
+  inner = $derived(this.detailed && !this.def?.bare ? innerSources({ parts: this.parts, wires: this.whole ?? this.wires }) : []);
   canUndo = $derived(this.history.length > 0);
 
   stars(id: string) {
@@ -207,7 +278,9 @@ export class Game {
     return l.stars.map((_, i) => !!this.save.stars[id]?.[i]);
   }
   hasStar = (id: string, i: number) => !!this.save.stars[id]?.[i];
-  knows = (g: Piece) => g !== 'FILO' && this.hasStar(LEVEL_OF[g], 0);
+  knows = (g: Piece) => g !== 'FILO' && (this.hasStar(LEVEL_OF[g], 0) || this.here(g));
+  /** Una macchina che è sul banco: mentre la si usa bisogna poter leggere che cosa fa. Gli altri pezzi invece si scoprono giocando. */
+  here = (g: Piece) => isMachine(g) && this.parts.some((p) => p.type === g);
   hasTrick = (t: Trick) => this.hasStar(t.level, t.star);
   gateLevel = (g: Piece) => (g === 'FILO' ? 0 : levelIndex(LEVEL_OF[g]));
 
@@ -255,6 +328,11 @@ export class Game {
     this.save.level = level;
     this.phase = 'try';
     this.seen = {};
+    this.memory = {};
+    this.telling = this.slip = null;
+    this.rehearsed.clear();
+    this.diary = [];
+    this.zero();
     this.probes = [];
     this.page = 'prove';
     this.note = null;
@@ -281,26 +359,35 @@ export class Game {
       if (this.hasStar(l.id, 0) || this.wires.some((w) => w.to === 'L1')) this.round = 1;
     } else if (this.def) {
       const r = this.def;
-      this.levers = r.levers === 1 ? [0] : [0, 0];
+      this.levers = Array<Bit>(r.levers).fill(0);
       const { parts, wires } = this.drafts.get(this.desk) ?? this.asGiven(r);
       this.parts = parts;
       this.wires = wires;
       this.probes = [...(r.probes ?? [])];
       if (r.faults) this.breakOne(r.faults);
+      this.blank();
     } else if (l.kind === 'explore') {
       const two = twoLevers(l.gate);
       this.levers = two ? [0, 0] : [0];
       this.parts = l.gate === 'FILO' ? [] : [{ id: 'p1', type: l.gate, x: 0.5, y: 0.5 }];
       this.wires = l.gate === 'FILO' ? [] : [{ from: 'A', to: 'p1:0' }, ...(two && l.gate !== 'DIODO' ? [{ from: 'B', to: 'p1:1' }] : []), { from: 'p1', to: 'L' }];
     }
+    // chi ha già la stella l'obiettivo lo conosce: il fumetto si riapre dalla scheda
+    this.comic = !!this.def?.comic && !this.hasStar(l.id, this.def.star);
     this.screen = 'play';
     this.look();
+    this.wind();
+    // qui non c'è una tabella da riempire: si comincia subito dalle domande
+    if (this.def?.quiz && (this.recalls || this.def.tally)) {
+      this.phase = 'quiz';
+      this.askQuestion(0);
+    }
   }
 
   /** Il banco come lo si trova la prima volta. */
   private asGiven(r: Round): Circuit {
     return {
-      parts: r.parts.map(([type, x, y, turned], i) => ({ id: 'p' + (i + 1), type, x, y, slot: !type || type === 'FILO', ...(turned && { turned }) })),
+      parts: r.parts.map(([type, x, y, turned], i) => ({ id: 'p' + (i + 1), type, x, y, slot: !type || type === 'FILO', ...(turned && { turned }), ...(type === 'CASSETTI' && { notes: [...((r.compose && this.save.tune) || r.notes!)] }) })),
       wires: r.wires.map(([from, to]) => ({ from, to })),
     };
   }
@@ -320,11 +407,11 @@ export class Game {
   }
 
   /** Un guasto a caso, mai lo stesso due volte di seguito. All'inizio non si vede: per trovarlo bisogna muovere le leve. */
-  private breakOne(list: [number, Bit][]) {
+  private breakOne(list: [number, Bit, (0 | 1)?][]) {
     const bag = list.filter((f) => `${this.cur}/${this.round}/${f}` !== this.lastFault);
     const f = bag[Math.floor(this.random() * bag.length)];
     this.lastFault = `${this.cur}/${this.round}/${f}`;
-    this.parts[f[0]].stuck = f[1];
+    Object.assign(this.parts[f[0]], { stuck: f[1], leg: f[2] ?? 0 });
     for (const r of this.rows) {
       this.levers = [...r];
       const { does, should } = this.readings(this.parts[f[0]]);
@@ -353,6 +440,10 @@ export class Game {
     const lv = this.level;
     if (this.mode === 'explore' && lv.kind === 'explore') return explored(lv.gate, l[0], l[1] ?? 0);
     if (lv.kind === 'mystery') return GATES[this.truth].f(l[0], l[1]);
+    if (this.recalls) {
+      const run = this.react(l);
+      return run.stable ? this.lamps.reduce((n, id, i) => n + (read(this.circuit, run.values, id)! << i), 0) : null;
+    }
     const o = outputs(this.circuit, l, this.lamps);
     return o && o.reduce((n: number, x, i) => n + (x << i), 0); // con più lampade, un bit ciascuna
   }
@@ -360,12 +451,18 @@ export class Game {
   wanted(l: Bit[]): number | null {
     if (this.free) return this.counting ? l[0] + l[1] : l[0] & l[1];
     const w = this.def?.want, row = this.rows.findIndex((r) => rowKey(r) === rowKey(l));
-    if (this.many) return this.many.reduce((n, o, i) => n + (o.want[row] << i), 0);
+    if (this.many) return this.many.reduce((n, o, i) => n + ((o.want?.[row] ?? 0) << i), 0);
     if (!w) return null;
     return Array.isArray(w) ? w[row] : GATES[w].f(l[0], l[1] ?? 0);
   }
+  /** Il numero che fanno le lampade accese, dove ognuna ha un valore; altrimenti il risultato com'è. */
+  private sum(o: number | null) {
+    const w = this.def?.tally?.weights;
+    return w && o !== null ? w.reduce((n, x, i) => n + (o >> i & 1 ? x : 0), 0) : o;
+  }
+  private fits = (o: number | null | undefined, w: number | null) => o !== undefined && this.sum(o) === this.sum(w);
   private get hasGoal() {
-    return this.free || !!this.many || !!this.def?.want;
+    return this.free || (this.def?.tally ? !!this.def.tally.want : !!this.many) || !!this.def?.want || !!this.def?.stories;
   }
   /** I pezzi ci sono tutti e, sul banco dei componenti, lavorano tutti. */
   private get complete() {
@@ -373,6 +470,10 @@ export class Game {
   }
 
   private look() {
+    if (this.recalls) {
+      this.settle();
+      return this.store();
+    }
     if (this.phase === 'ask' || this.whole) return;
     if (this.slow) this.slow.at = 0;
     this.seen[rowKey(this.levers)] = this.result(this.levers);
@@ -397,9 +498,94 @@ export class Game {
           this.say('good', 'Quaderno pieno!');
           this.later('question', 2600);
         }
-      } else if (this.hasGoal && !this.free && !this.def?.faults && this.complete && this.rows.every((r) => this.seen[rowKey(r)] === this.wanted(r))) this.succeed();
+      } else if (this.hasGoal && !this.free && !this.def?.faults && this.complete && this.rows.every((r) => this.fits(this.seen[rowKey(r)], this.wanted(r)))) this.succeed();
     }
     this.store();
+  }
+
+  /** Che cosa fa la macchina con queste leve, partendo da com'è adesso. */
+  private react(l: Bit[]): Run {
+    return this.raw ? still(this.circuit, l, this.memory) : simulate(this.circuit, l, this.memory);
+  }
+  /** La macchina che ricorda risponde alle leve partendo da com'era rimasta. */
+  private settle() {
+    const { state, stable } = this.react(this.levers);
+    this.memory = state;
+    this.pour();
+    if (this.def?.stories || this.def?.store || this.alive) return;
+    const out = stable ? this.result(this.levers) : null, last = this.diary.at(-1);
+    if (!last || last.out !== out || rowKey(last.levers) !== rowKey(this.levers)) this.diary = [...this.diary, { levers: [...this.levers], out }].slice(-6);
+  }
+  /** Un battito: gli orologi cambiano, e il resto della macchina gli va dietro. */
+  beat() {
+    if (!this.alive) return;
+    const was = this.drawer;
+    this.memory = this.raw ? instant(this.circuit, this.levers, this.memory) : simulate(this.circuit, this.levers, this.memory, true).state;
+    this.pour();
+    if (!this.def!.compose || this.phase !== 'try') return;
+    // la propria musica va ascoltata tutta, dal primo all'ultimo cassetto
+    this.played = !this.levers[0] ? 0 : this.played + Number(this.drawer !== was);
+    if (this.played >= 8 && this.filled >= 4) {
+      this.succeed();
+      this.store();
+    }
+  }
+  /** L'orologio del banco gira da solo; quando si recita una storia i battiti li conta lei. */
+  private wind() {
+    clearInterval(this.clock);
+    if (this.alive && this.autoplay) this.clock = setInterval(() => this.comic || this.telling || this.asleep || this.beat(), this.def!.beat);
+  }
+  /** Il cassetto aperto adesso. */
+  private get drawer() {
+    const p = this.parts.find((p) => p.type === 'CASSETTI'), v = p && this.react(this.levers).values;
+    return v ? [0, 1, 2].reduce((n, k) => 2 * n + (v[`${p.id}:${k}`] ?? 0), 0) : 0;
+  }
+  /** In quanti cassetti c'è almeno una nota. */
+  filled = $derived((this.drawers ?? []).filter(Boolean).length);
+  /** Mette una nota in un cassetto, o la toglie: 4 la prima, 2 la seconda, 1 la terza. */
+  setNote(step: number, note: number) {
+    const p = this.parts.find((p) => p.type === 'CASSETTI');
+    if (!p?.notes || !this.def?.compose || this.busy) return;
+    p.notes[step] ^= note;
+    this.save.tune = [...p.notes];
+    this.note = null;
+    this.emit(p.notes[step] & note ? ({ 4: 'do', 2: 're', 1: 'mi' } as const)[note]! : 'tap');
+    this.look();
+  }
+  /** Ogni volta che lo sportello si apre scende una biglia. */
+  private pour() {
+    if (this.def?.object !== 'marbles') return;
+    const open = this.result(this.levers) === 1;
+    if (open && !this.gate.open) this.poured++;
+    this.gate = { open, idle: open ? 0 : this.gate.idle + 1 };
+  }
+  private zero() {
+    this.poured = this.played = 0;
+    this.gate = { open: false, idle: 0 };
+  }
+  /** Leve giù e macchina a riposo: così comincia ogni storia. */
+  private rest() {
+    this.levers = this.levers.map(() => 0 as Bit);
+    const c = this.circuit, wake = ([0, 1] as Bit[]).map((init) => simulate(c, this.levers, init));
+    // certe macchine giuste, appena arriva la corrente, possono svegliarsi accese: si sceglie il risveglio con le lampade spente
+    this.memory = (wake.find((r) => r.stable && this.lamps.every((id) => !read(c, r.values, id))) ?? wake[0]).state;
+    this.zero();
+  }
+  /** Le storie da recitare per il collaudo: chi ha appena sbagliato rivede subito quella che non andava. */
+  private get playlist() {
+    const all = this.def!.stories!.map((_, i) => i);
+    return this.slip === null ? all : [this.slip, ...all.filter((i) => i !== this.slip)];
+  }
+  private blank() {
+    this.told = this.def?.stories?.map(() => []) ?? [];
+  }
+  /** Quello che deve fare la macchina in una scena, un bit per lampada. */
+  private due = (s: Scene) => s.want.reduce((n: number, x, i) => n + (x << i), 0);
+  /** Una storia è riuscita se è stata recitata fino in fondo, sempre giusta. */
+  private right(i: number): boolean | null {
+    const t = this.told[i] ?? [];
+    if (t.some((v) => !v.ok)) return false;
+    return t.length === this.def!.stories![i].scenes.length || null;
   }
 
   private succeed(note?: string) {
@@ -434,13 +620,41 @@ export class Game {
 
   // ---------- gesti del giocatore ----------
   flip(i: number) {
+    if (this.button(i)) {
+      this.press(i);
+      return this.release(i);
+    }
     if (i < this.levers.length) this.setRow(this.levers.map((x, k) => (k === i ? 1 - x : x)) as Bit[]);
+  }
+  private button = (i: number) => !!this.def?.buttons?.includes(i);
+  /** Il dito è arrivato: una leva si muove, un pulsante resta giù finché non lo si lascia. */
+  press(i: number) {
+    if (!this.button(i)) return this.flip(i);
+    this.lift?.(); // il colpo di prima si chiude subito: chi batte veloce non deve perderne nessuno
+    if (this.busy || this.levers[i]) return;
+    this.pressed = performance.now();
+    if (this.gate.idle > 3) this.poured = 0; // le biglie di prima sono già in tasca
+    this.setRow(this.levers.map((x, k) => (k === i ? 1 : x)) as Bit[]);
+  }
+  release(i: number) {
+    if (!this.button(i) || !this.levers[i]) return;
+    const run = this.run, up = () => {
+      clearTimeout(late);
+      this.lift = null;
+      if (run === this.run && !this.busy && this.levers[i]) this.setRow(this.levers.map((x, k) => (k === i ? 0 : x)) as Bit[]);
+    };
+    const wait = this.pace * 0.3 - (performance.now() - this.pressed);
+    let late: ReturnType<typeof setTimeout> | undefined;
+    if (wait <= 0) return up();
+    this.lift = up;
+    late = setTimeout(up, wait);
   }
   setRow(row: Bit[]) {
     if (this.busy) return;
     this.stay();
-    this.levers = [...row];
-    this.emit('lever');
+    const up = this.levers.some((x, i) => x && !row[i] && this.button(i)), was = this.cells;
+    this.levers = [...row, ...this.levers.slice(row.length)]; // nel quaderno della MEMORIA una riga dice solo quale posto
+    if (!up) this.emit('lever');
     const q = this.quiz;
     // muovere le leve non basta per spiare; dopo un errore, invece, si può curiosare
     if (this.asking) return void (this.hidden = !this.missed);
@@ -448,7 +662,28 @@ export class Game {
     this.steady();
     this.look();
     this.comment();
-    if (q?.do === 'both' && !this.solved && ++this.moves >= 2) this.solve(q);
+    if (q?.do === 'both' && !this.solved && ++this.moves >= (q.moves ?? 2)) this.solve(q);
+    if (q?.do === 'store' && !this.solved && up) same(rowKey(q.cells), this.cells) ? this.solve(q) : this.wrote(q, was);
+    if (q?.do === 'count' && !this.solved && this.sum(this.result(this.levers)) === q.count) this.solve(q);
+  }
+
+  /** Una finestra scritta, e il disegno non è ancora quello giusto: si dice che cosa è successo, e come si rimedia. */
+  private wrote(q: { cells: Bit[]; copy?: boolean }, was: Bit[]) {
+    const k = 2 * this.levers[0] + this.levers[1], now = this.cells[k], dark = (v: Bit) => (v ? 'accesa' : 'buia'), fix = (v: Bit) => (v ? 'alza C' : 'abbassa C') + ' e premi D.';
+    const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
+    /** in basso: di sopra coprirebbe proprio la leva da muovere */
+    const say = (tone: Note['tone'], text: string, move = '') => this.say(tone, text, move, true);
+    if (now !== q.cells[k]) {
+      if (now === was[k]) return say('info', `La finestra ${PLACES[k]} è ancora ${dark(now)}.`, cap(fix(q.cells[k])));
+      say('bad', `La finestra ${PLACES[k]} ${now ? 'non doveva accendersi' : 'doveva restare accesa'}.`, cap(fix(q.cells[k])));
+      return this.emit('wrong');
+    }
+    // una finestra giusta rovinata prima: da sola non torna a posto, e chi gioca può non essersene accorto
+    const spoiled = this.cells.findIndex((v, i) => v !== q.cells[i] && this.found[i] === q.cells[i]);
+    if (spoiled >= 0) return say('info', `Questa è giusta. Ma la finestra ${PLACES[spoiled]} ${this.cells[spoiled] ? 'non doveva accendersi' : 'doveva restare accesa'}.`, `Sceglila con A e B, ${fix(q.cells[spoiled])}`);
+    if (q.copy) return say('calm', 'Questa finestra è giusta. Guarda le altre nel quaderno.');
+    if (now !== was[k]) return say('calm', `La finestra ${PLACES[k]} adesso è a posto.`);
+    say('info', `Hai scritto ${now ? 'luce' : 'buio'} nella finestra ${PLACES[k]}, ma lo era già.`, 'Scegli la finestra con A e B, e la luce con C.');
   }
 
   /** Sul banco di «Uno più uno» ogni prova ha il suo commento, finché non arrivano i cartellini: da lì in poi lo dicono loro. */
@@ -472,6 +707,7 @@ export class Game {
   private edited() {
     this.phase = 'try';
     this.seen = {};
+    this.blank();
     this.note = null;
     this.steady();
     this.failed = false;
@@ -479,8 +715,18 @@ export class Game {
     const ids = new Set(this.parts.map((p) => p.id));
     this.probes = this.probes.filter((p) => ids.has(p));
     this.keep();
+    if (this.alive || isTimed(this.circuit)) {
+      // con un filo in più o in meno la macchina riparte da zero: i conti di prima non dicono più niente
+      this.memory = {};
+      this.zero();
+    }
     this.look();
   }
+  /** Quello che c'è adesso nei posti della MEMORIA. */
+  private cells: Bit[] = $derived.by(() => {
+    const p = this.def?.store && this.parts.find((p) => p.type === 'MEMORIA');
+    return p ? cellsOf(p.id, this.memory) : [];
+  });
 
   /** Il banco libero va nel salvataggio, gli altri si ricordano finché il gioco è aperto. */
   private keep() {
@@ -495,7 +741,7 @@ export class Game {
     if (this.wires.some((w) => w.from === from && w.to === to)) return void (this.pending = null);
     this.remember();
     // con i componenti veri due fili possono incontrarsi sullo stesso morsetto; agli ingressi delle porte logiche no
-    const meet = this.electric && !isGate(this.parts.find((p) => p.id === partOf(to))?.type);
+    const meet = this.electric && !isLogic(this.parts.find((p) => p.id === partOf(to))?.type);
     this.wires = [...this.wires.filter((w) => meet || w.to !== to), { from, to }];
     this.emit('connect');
     this.edited();
@@ -573,17 +819,19 @@ export class Game {
   private readings(p: Part) {
     const v = simulate(this.circuit, this.levers).values;
     const a = read(this.circuit, v, p.id + ':0') as Bit, b = read(this.circuit, v, p.id + ':1') as Bit;
-    return { a, b, does: v[p.id] as Bit, should: GATES[p.type as Gate].f(a, b) };
+    // il PIÙ risponde con un numero: l'uscita con due puntini vale due
+    const sum = (x: Bit[]) => (x.length > 1 ? 2 * x[0] + x[1] : x[0]);
+    return { a, b, does: sum(outsOf(p).map((id) => v[id] as Bit)), should: sum(answers(p.type as Gate | Machine, a, b)) };
   }
   /** Il pezzo è rotto davvero, ma con le leve messe così si vede? */
   private accuse(p: Part) {
     this.stay();
     this.hint = this.def!.hint!;
-    const type = p.type as Gate, { a, b, does, should } = this.readings(p);
-    const gets = GATES[type].inputs === 1 ? `${a}` : `${a} e ${b}`;
+    const type = nameOf(p.type!), { a, b, does, should } = this.readings(p), counts = p.type === 'PIU';
+    const gets = inputsOf(p.type!) === 1 ? `${a}` : `${a} e ${b}`;
     if (does === should) {
       if (p.stuck === undefined) this.sharp = false;
-      this.say('bad', `Con queste leve il pezzo ${type} non sbaglia: riceve ${gets} e fa ${does}, come deve.`, 'Cambia le leve, o guarda un altro pezzo.', p.y < 0.4);
+      this.say('bad', `Con queste leve il pezzo ${type} non sbaglia: riceve ${gets} e ${counts ? 'conta' : 'fa'} ${does}, come deve.`, 'Cambia le leve, o guarda un altro pezzo.', p.y < 0.4);
       return this.emit('wrong');
     }
     p.stuck = undefined;
@@ -592,7 +840,7 @@ export class Game {
     for (const r of this.rows) this.seen[rowKey(r)] = this.result(r);
     if (this.sharp && this.level.id === 'guasto') this.win(3);
     this.emit('place');
-    this.succeed(`Trovato! Il pezzo ${type} riceve ${gets} e faceva ${does}. Doveva fare ${1 - does}. Ora ce n’è uno nuovo.`);
+    this.succeed(`Trovato! Il pezzo ${type} riceve ${gets} e ${counts ? 'contava' : 'faceva'} ${does}. Doveva ${counts ? 'contare' : 'fare'} ${should}. Ora ce n’è uno nuovo.`);
     this.store();
   }
   private freeSpot() {
@@ -682,12 +930,14 @@ export class Game {
       this.phase = 'ok';
       this.win(this.def!.star);
       this.say('good', this.def!.trick!, this.forward());
-      this.page = 'trucchi';
+      if (TRICKS.some((t) => t.level === this.level.id && t.star === this.def!.star)) this.page = 'trucchi';
       return this.party();
     }
     if (q.levers) this.levers = [...q.levers];
+    if (this.recalls) this.settle();
+    this.found = this.cells;
     if (q.do === 'twin') this.setTwin(null);
-    if (q.do === 'cards') this.deal(q.cards);
+    if (q.do === 'cards' || q.do === 'count' && q.cards) this.deal(q.cards!);
     this.checkProbe();
   }
   private solve(q: Question) {
@@ -707,6 +957,7 @@ export class Game {
     if (!q || this.solved || this.busy || this.slow || (q.do !== 'touch' && q.do !== 'cut')) return;
     if (rowKey(this.levers) !== rowKey(q.levers!)) {
       this.levers = [...q.levers!];
+      if (this.recalls) this.settle();
       this.say('info', 'Ho rimesso le leve al loro posto.', 'Adesso tocca il filo.');
       return this.emit('lever');
     }
@@ -716,7 +967,8 @@ export class Game {
     }
     if (q.do === 'cut') {
       this.whole = this.wires;
-      this.wires = this.wires.filter((w) => w.from !== from);
+      this.wires = this.wires.filter((w) => w.from !== from || isLamp(w.to));
+      if (this.recalls) this.settle();
       this.emit('cut');
       return this.solve(q);
     }
@@ -735,7 +987,7 @@ export class Game {
     }
     const inputs = type ? GATES[type].inputs : this.leverCount;
     this.parts = [...parts, { id: TWIN, type, x: 0.5, y: 1, slot: true }];
-    this.wires = [...wires, ...[0, 1].slice(0, inputs).map((n) => ({ from: this.leverCount === 1 ? 'A' : 'AB'[n], to: `${TWIN}:${n}` })), { from: TWIN, to: TWIN_LAMP }];
+    this.wires = [...wires, ...[0, 1].slice(0, inputs).map((n) => ({ from: this.leverCount === 1 ? 'A' : LEVERS[n], to: `${TWIN}:${n}` })), { from: TWIN, to: TWIN_LAMP }];
   }
   twin = $derived(this.parts.some((p) => p.id === TWIN));
   /** Le stesse leve muovono la macchina e il pezzo messo accanto: le lampade vanno sempre insieme? */
@@ -801,7 +1053,7 @@ export class Game {
   /** Nella domanda si parla del ponte mosso dalla corrente, e non della lampada. */
   about: 'ponte' | 'lampada' = $derived(this.level.kind === 'explore' && !this.round && this.level.ask?.bridge ? 'ponte' : 'lampada');
   /** La prova è una di quelle giuste? */
-  answer = (l: Bit[]) => (this.about === 'ponte' ? l[1] : this.result(l)) as Bit;
+  answer = (l: Bit[]) => (this.quiz?.do === 'count' ? Number(this.sum(this.result(l)) === this.quiz.count) : this.about === 'ponte' ? l[1] : this.result(l)) as Bit;
   /** Si tocca una prova e la macchina la fa davvero: le leve si muovono e la lampada risponde. */
   choose(i: number) {
     const c = this.cards[i], q = this.quiz;
@@ -811,12 +1063,16 @@ export class Game {
     this.levers = [...c.levers];
     this.hidden = false;
     c.out = this.answer(c.levers);
+    if (this.def?.tally) {
+      c.count = this.sum(this.result(c.levers))!;
+      this.look();
+    }
     this.emit('lever');
     if (again) return;
     if (!c.out) {
       this.missed = true;
       this.inside = !q; // la scatola si apre e si vede dove si ferma la corrente
-      if (q) this.say('bad', q.wrong!);
+      if (q) this.say('bad', q.wrong ?? `Qui fa ${c.count}.`, q.wrong ? '' : 'Tocca un’altra prova.');
       else if (this.about === 'ponte') this.say('bad', 'Qui il ponte senza mani resta staccato. Guarda il filo che lo muove: arriva corrente?', 'Poi tocca un’altra prova.');
       else this.say('bad', `Qui resta spenta. Guarda ${this.byHand ? 'la strada' : this.leverCount === 1 ? 'il ponte' : 'i ponti'}: dove si ferma la corrente?`, 'Poi tocca un’altra prova.');
       return this.emit('wrong');
@@ -826,7 +1082,10 @@ export class Game {
       return this.emit('right');
     }
     this.asking = false;
-    for (const k of this.cards) k.out = this.answer(k.levers);
+    for (const k of this.cards) {
+      k.out = this.answer(k.levers);
+      if (this.def?.tally) k.count = this.sum(this.result(k.levers))!;
+    }
     if (q) return this.solve(q);
     this.win(1);
     if (!this.missed && !this.peeked) this.win(2);
@@ -872,20 +1131,28 @@ export class Game {
   }
 
   // ---------- collaudo ----------
-  private async test() {
+  /** C'è tutto quello che serve per provare la macchina? Se no, dice che cosa manca. */
+  private ready(): boolean {
     if (!this.complete) {
       const empty = this.parts.some((p) => !p.type);
       if (empty) this.say('bad', 'C’è ancora un posto vuoto.', 'Scegli un pezzo dalla cassetta.');
       else this.say('bad', 'C’è un pezzo che non lavora.', 'Porta un filo a tutti i suoi morsetti.');
       if (!empty) this.hint = this.def?.hint ?? '';
-      return this.emit('wrong');
+      this.emit('wrong');
+      return false;
     }
     const dead = this.lamps.find((id) => !this.wires.some((w) => w.to === id));
     if (dead) {
       if (!this.parts.length) this.say('bad', 'Il banco è ancora vuoto.', 'Prendi un pezzo dalla cassetta.');
       else this.say('bad', `Nessun filo arriva ${this.many ? `a «${this.many.find((o) => o.id === dead)!.name}»` : this.counting ? `alla lampada che vale ${dead[1]}` : toThe(this.def?.lampName ?? 'lampada')}.`, 'Porta un filo fin lì.');
-      return this.emit('wrong');
+      this.emit('wrong');
+      return false;
     }
+    return true;
+  }
+  private async test() {
+    if (!this.ready()) return;
+    if (this.def?.stories) return this.recite(this.playlist);
     this.busy = true;
     this.hurry = false;
     const me = ++this.run;
@@ -898,9 +1165,9 @@ export class Game {
       this.seen[rowKey(r)] = o;
       this.say('calm', `Provo con ${this.describe(r)}…`);
       this.emit('lever');
-      await this.pause(1);
+      await this.pause(this.rows.length > 8 ? 0.55 : 1);
       if (me !== this.run) return;
-      if (o !== this.wanted(r)) {
+      if (!this.fits(o, this.wanted(r))) {
         this.busy = false;
         this.fail(r, o);
         return;
@@ -909,6 +1176,122 @@ export class Game {
     this.busy = false;
     this.succeed();
     this.store();
+  }
+  /** Una storia toccata nel quaderno: la macchina la recita. */
+  tell(i: number) {
+    if (this.busy || !this.def?.stories?.[i] || (this.phase !== 'try' && this.phase !== 'ok')) return;
+    this.stay();
+    this.selected = this.pending = null;
+    if (this.ready()) void this.recite([i]);
+  }
+  /** Recita le storie una dopo l'altra, ognuna da capo. Si ferma alla prima scena che non va: il banco resta com'è, per guardarlo. */
+  private async recite(list: number[]) {
+    const stories = this.def!.stories!, me = ++this.run;
+    this.busy = true;
+    this.hurry = false;
+    this.selected = this.pending = null;
+    if (list.length > 1) this.blank();
+    for (const i of list) {
+      // nel collaudo le storie già viste finire bene vanno più svelte
+      const pace = list.length > 1 && this.rehearsed.has(i) ? 0.55 : 1;
+      this.told = this.told.map((t, n) => (n === i ? [] : t));
+      this.telling = { story: i, scene: -1 };
+      this.rest();
+      this.say('calm', `«${stories[i].name}»`);
+      await this.pause(1.4 * pace);
+      if (me !== this.run) return;
+      for (const [k, s] of stories[i].scenes.entries()) {
+        this.telling = { story: i, scene: k };
+        this.say('calm', `${s.says}…`);
+        const v = await this.enact(s, pace, (v) => this.write(i, k, v));
+        if (me !== this.run) return;
+        if (!v.ok) {
+          this.busy = false;
+          this.telling = null;
+          this.slip = i;
+          this.stray(s, v, stories[i].hint);
+          return this.store();
+        }
+      }
+      this.rehearsed.add(i);
+      if (this.slip === i) this.slip = null;
+    }
+    this.busy = false;
+    this.telling = null;
+    if (this.phase === 'ok') this.say('good', this.def!.done!, this.forward());
+    else if (stories.every((_, i) => this.right(i))) this.succeed();
+    else {
+      this.say('good', `La storia «${stories[list[0]].name}» torna.`, 'Ora prova tutto.');
+      this.emit('right');
+    }
+    this.store();
+  }
+  private write(i: number, k: number, v: Verdict) {
+    this.told = this.told.map((t, n) => (n === i ? [...t.slice(0, k), v] : t));
+  }
+  /** Una scena: si muovono le leve, passa il tempo che deve passare, e si guarda che cosa ha fatto la macchina. */
+  private async enact(s: Scene, pace: number, show: (v: Verdict) => void): Promise<Verdict> {
+    const me = this.run, before = this.result(this.levers), trail: (number | null)[] = [], doors: number[] = [], r = this.def!;
+    const verdict = () => judge(s, trail, { num: (o) => this.sum(o), due: this.due(s), before, who: the(r.lampName ?? 'lampada').toLowerCase(), notes: r.notes, ...(r.notes && { doors }) });
+    /** quello che si vede adesso */
+    const film = () => {
+      trail.push(this.result(this.levers));
+      doors.push(this.drawer);
+    };
+    const move = (l: Bit[]) => {
+      this.levers = [...l];
+      this.settle();
+      film();
+    };
+    this.zero();
+    for (let n = 0; n < (s.taps?.[1] ?? 0); n++) {
+      this.emit('lever');
+      move(s.levers.map((x, i) => (i === s.taps![0] ? 1 : x)) as Bit[]);
+      await this.pause(0.5 * pace);
+      if (me !== this.run) return verdict();
+      move(s.levers);
+      if (n < s.taps![1] - 1) await this.pause(0.55 * pace);
+      if (me !== this.run) return verdict();
+    }
+    if (!s.taps) {
+      this.emit('lever');
+      move(s.levers);
+    }
+    if (!s.beats) {
+      show(verdict());
+      await this.pause((s.taps ? 1.5 : 2.1) * pace); // il tempo di leggere la scena e di guardare che cosa succede
+      return verdict();
+    }
+    // un lancio non dura mai uguale: se no il dado si fermerebbe sempre sullo stesso numero
+    const beats = s.beats + (typeof s.look === 'object' && 'run' in s.look ? Math.floor(this.random() * 2 * s.look.run) : 0);
+    for (let n = 0; n < beats; n++) {
+      await this.pause(r.beat! / 750 * (pace < 1 ? 0.8 : 1));
+      if (me !== this.run) return verdict();
+      this.beat();
+      film();
+    }
+    show(verdict());
+    await this.pause(0.7 * pace);
+    return verdict();
+  }
+  /** La scena in cui la macchina ha sbagliato. */
+  private stray(s: Scene, v: Verdict, hint = this.def!.hint!) {
+    const o = v.value;
+    this.failed = true;
+    this.hinted = false;
+    this.hint = hint;
+    if (o === null) {
+      this.say('bad', `«${s.says}»: qui la macchina cambia idea di continuo e non si ferma mai.`, 'Cambia un filo e riprova.');
+      this.hint = 'Segui il filo che torna indietro: a ogni giro il NOT lo rovescia. ' + (this.def!.spin ?? '');
+    } else if (v.wrong) this.say('bad', `«${s.says}»: ${v.wrong}`, 'Cambia qualcosa e riprova.');
+    else if (this.def!.tally) {
+      const says = this.def!.tally.out === 'dice';
+      this.say('bad', `«${s.says}»: qui ${the(this.def!.lampName!).toLowerCase()} ${says ? 'dice' : 'fa'} ${this.sum(o)}. Deve ${says ? 'dire' : 'fare'} ${this.sum(this.due(s))}.`, 'Cambia qualcosa e riprova.');
+    } else {
+      const i = s.want.findIndex((w, i) => w !== ((o >> i) & 1)), lamp = this.many?.[i];
+      this.say('bad', `«${s.says}»: qui ${the(lamp?.name ?? this.def!.lampName!).toLowerCase()} fa ${1 - s.want[i]}. Deve fare ${s.want[i]}.`, 'Cambia qualcosa e riprova.', !!lamp && lamp.at < 0.4);
+    }
+    this.emit('wrong');
   }
   private fail(r: Bit[], o: number | null) {
     const w = this.wanted(r)!;
@@ -931,6 +1314,10 @@ export class Game {
       const name = this.many?.find((l) => l.id === starved)?.name;
       this.say('bad', this.level.id === 'transistor' ? 'La corrente del termometro arriva alla ventola, ma è troppo piccola per farla girare.' : `La corrente arriva ${name ? `a «${name}»` : toThe(this.def!.lampName!)}, ma è troppo piccola. Ci vuole quella della pila.`, again);
       this.hint = this.def!.hint!;
+    } else if (this.def?.tally) {
+      const says = this.def.tally.out === 'dice'; // un cartello non fa: dice
+      this.say('bad', `Con ${this.describe(r)} ${the(this.def.lampName!).toLowerCase()} ${says ? 'dice' : 'fa'} ${this.sum(o)}. Deve ${says ? 'dire' : 'fare'} ${this.sum(w)}.`, again);
+      this.hint = this.def.hint!;
     } else if (this.many) {
       const i = this.many.findIndex((_, i) => ((o ^ w) >> i) & 1), on = (o >> i) & 1;
       this.say('bad', `Guarda «${this.many[i].name}»: con ${this.describe(r)} fa ${on}. Deve fare ${1 - on}.`, again, this.many[i].at < 0.4);
@@ -960,17 +1347,16 @@ export class Game {
     s.at = at;
     this.page = 'prove';
     const id = s.order[at - 1];
-    if (id && this.inner.includes(id) && !this.probes.includes(id)) this.probes = [...this.probes, id];
+    this.probes = [...this.probes, ...this.inner.filter((x) => partOf(x) === id && !this.probes.includes(x))];
     this.emit('step');
   }
   /** Le sorgenti il cui valore è già arrivato, in modalità passo passo. */
-  private known = $derived(this.slow ? new Set(['A', 'B', ...this.slow.order.slice(0, this.slow.at)]) : null);
+  private known = $derived(this.slow ? new Set([...LEVERS, ...this.slow.order.slice(0, this.slow.at).flatMap((id) => [id, id + '.u'])]) : null);
   dark = $derived(!!this.slow && this.slow.at <= this.slow.order.length);
 
   private slowText(): string {
     const { at, order } = this.slow!;
-    const [a, b] = this.levers;
-    if (!at) return this.leverCount === 1 ? `Si parte: la leva A dà ${a}.` : `Si parte: la leva A dà ${a}, la leva B dà ${b}.`;
+    if (!at) return `Si parte: ${this.levers.map((v, i) => `la leva ${LEVERS[i]} dà ${v}`).join(', ')}.`;
     const v = simulate(this.circuit, this.levers).values;
     if (at > order.length) {
       if (this.counting) return `Lampada da 1: ${read(this.circuit, v, 'L1') ? 'accesa' : 'spenta'}. Lampada da 2: ${read(this.circuit, v, 'L2') ? 'accesa' : 'spenta'}. La macchina dice ${this.result(this.levers)}.`;
@@ -984,6 +1370,10 @@ export class Game {
     const x = read(this.circuit, v, id + ':0');
     const y = read(this.circuit, v, id + ':1');
     const o = v[id]!;
+    if (this.parts.find((p) => p.id === id)!.type === 'PIU') {
+      const n = 2 * o + v[id + '.u']!;
+      return `PIÙ riceve ${x} e ${y} e conta ${n}: ${['non si accende niente', 'si accende l’uscita con un puntino', 'si accende l’uscita con due puntini'][n]}.`;
+    }
     if (type === 'NOT') return `NOT riceve ${x} e lo rovescia: fa ${o}.`;
     const src = (n: number) => this.wires.find((w) => w.to === `${id}:${n}`)?.from;
     if (type === 'NAND' && src(0) && src(0) === src(1)) return `Questo NAND è travestito da NOT: riceve ${x} e lo rovescia. Fa ${o}.`;
@@ -1025,13 +1415,14 @@ export class Game {
   finished = $derived(this.phase === 'ok' || (this.phase === 'ask' && !this.asking) || (this.phase === 'right' && this.streak >= 3));
   /** Che cosa si fa con le cose nella cassetta. */
   boxLabel: string = $derived.by(() => {
-    if (this.cards.length) return this.asking ? (this.cards.length < 3 ? 'Tocca una prova' : 'Tocca le prove giuste') : 'Le prove';
+    if (this.cards.length) return this.asking ? (this.cards.length < 3 ? 'Tocca una prova' : this.quiz ? 'Tocca la prova giusta' : 'Tocca le prove giuste') : 'Le prove';
     if (this.level.kind === 'mystery') return 'Che pezzo è?';
     if (this.twin) return 'Quale fa la stessa cosa?';
+    if (this.def?.compose) return 'Scrivi le note';
     return this.loose ? 'Prendi i pezzi che vuoi' : this.tray.length > 1 ? 'Scegli un pezzo' : 'Prendi il pezzo';
   });
   /** La cassetta prima o poi serve: il suo posto resta libero, così il banco non cambia misura a metà livello. */
-  boxed: boolean = $derived(!this.def || !!(this.def.loose || this.def.quiz || this.def.tray) || this.parts.some((p) => p.slot));
+  boxed: boolean = $derived(!this.def || !!(this.def.loose || (this.def.quiz && !this.def.store) || this.def.tray || this.def.compose) || this.parts.some((p) => p.slot));
   /** Quello che il gioco sta dicendo vicino al banco. */
   bubble: Note | null = $derived.by(() => {
     if (this.slow) return { n: 0, tone: 'info', text: this.slowText(), move: '' };
@@ -1049,13 +1440,14 @@ export class Game {
       .sort((a, b) => a.length - b.length);
     if (!moves) return null;
     if (this.byHand) return moves[0] ? { kind: 'parts', at: ['p1'] } : { kind: 'levers', at: ['A'] };
-    return { kind: 'levers', at: moves.map((i) => 'AB'[i]) };
+    return { kind: 'levers', at: moves.map((i) => LEVERS[i]) };
   }
   /** I morsetti senza nemmeno un filo. */
   private bare() {
     const used = new Set(this.wires.flatMap((w) => [w.from, w.to]));
-    const pins = this.parts.flatMap((p) => (p.type ? [p.id, ...[0, 1].slice(0, inputsOf(p.type)).map((n) => `${p.id}:${n}`)] : []));
-    return ['A', 'B'].slice(0, this.leverCount).concat(this.def?.battery ? ['P'] : [], this.lamps, pins).filter((t) => !used.has(t));
+    // di CONTA non servono sempre tutte le uscite, né la gomma
+    const pins = this.parts.flatMap((p) => (!p.type ? [] : p.type === 'CONTA' ? [p.id + ':0'] : [p.id, ...ins(p.type).map((n) => `${p.id}:${n}`)]));
+    return LEVERS.slice(0, this.leverCount).concat(this.def?.battery ? ['P'] : [], this.lamps, pins).filter((t) => !used.has(t));
   }
   turn: Turn | null = $derived.by(() => {
     if (this.busy || this.auto) return null;
@@ -1066,12 +1458,17 @@ export class Game {
     if (q) {
       if (q.do === 'twin') return { kind: 'tray', at: [] };
       if (q.do === 'both') return { kind: 'levers', at: ['A'] };
+      if (q.do === 'store') return { kind: 'levers', at: LEVERS.slice(0, this.leverCount), late: true };
+      if (q.do === 'count') return { kind: 'levers', at: LEVERS.slice(0, this.leverCount) }; // tutte: quali servono lo trova chi gioca
       return { kind: 'beads', at: q.do === 'probe' ? [q.wire] : this.inner };
     }
     // con la scatola misteriosa la prova che basta non si suggerisce
     if (this.level.kind === 'mystery') return Object.keys(this.seen).length < 2 ? { kind: 'levers', at: ['A', 'B'] } : { kind: 'tray', at: [], late: true };
     if (this.mode === 'explore' || this.def?.quiz) return this.untried();
+    if (this.def?.compose) return this.filled < 4 ? { kind: 'tray', at: [] } : this.levers[0] ? null : { kind: 'levers', at: ['A'] };
     const parts: Turn = { kind: 'parts', at: this.parts.map((p) => p.id), late: true };
+    // con sedici conti non si aspetta di averli visti tutti: basta il primo sbagliato
+    if (this.def?.adds && this.def.faults && this.rows.some((r) => !this.fits(this.seen[rowKey(r)] ?? this.wanted(r), this.wanted(r)))) return parts;
     if (this.def?.faults) return this.untried() ?? parts;
     const slots = this.parts.filter((p) => p.slot);
     if (this.failed) return this.hint && !this.hinted ? { ...press('hint')!, late: true } : this.swaps ? { ...parts, at: slots.map((p) => p.id) } : slots.length ? { kind: 'tray', at: [], late: true } : null;
@@ -1113,7 +1510,7 @@ export class Game {
       return last ? more : [next, ...more];
     }
     if (this.def?.faults) return this.hint ? [{ id: 'hint', label: 'Un indizio' }] : [];
-    if (this.def?.quiz) return [];
+    if (this.def?.quiz || this.def?.compose) return [];
     return [
       { id: 'test', label: this.busy ? 'Sto provando…' : 'Prova tutto', main: true },
       ...(this.hint ? [{ id: 'hint', label: 'Un indizio' }] : []),
@@ -1213,6 +1610,7 @@ export class Game {
   /** Chi esce dal livello ferma anche i collaudi e i passaggi automatici. */
   leave() {
     this.run++;
+    clearInterval(this.clock);
     this.busy = false;
     this.stay();
     this.screen = 'map';
@@ -1240,9 +1638,9 @@ export class Game {
     this.emit('tap');
   }
   bookHidden = $derived(this.phase === 'ask' && !this.bookOpen);
-  /** il passo passo racconta le porte logiche: niente transistor, e niente aiuti con i guasti */
-  stepped = $derived(this.detailed && !this.electric && !this.def?.battery && !this.def?.faults && this.parts.every((p) => p.type));
-  canSlow = $derived(this.stepped && !this.busy && !this.slow && this.wires.length > 0 && !this.asking && !this.whole && !this.twin);
+  /** il passo passo racconta le porte logiche: niente transistor, niente fili che girano in tondo, e niente aiuti con i guasti */
+  stepped = $derived(this.detailed && !this.recalls && !this.electric && !this.def?.battery && !this.def?.faults && this.parts.every((p) => p.type));
+  canSlow = $derived(this.stepped && !this.busy && !this.slow && this.wires.length > 0 && this.parts.length > 0 && !this.asking && !this.whole && !this.twin);
   tray: Piece[] = $derived.by(() => {
     const l = this.level;
     if (this.def?.tray) return this.phase === 'try' ? this.def.tray : [];
@@ -1254,19 +1652,58 @@ export class Game {
     return l.kind === 'explore' ? ALL_GATES.filter((_, i) => i <= ALL_GATES.indexOf(l.gate as Gate)) : ALL_GATES;
   });
 
+  /** La lettera di un filo. Dove c'è un PIÙ, che di fili ne ha due, si contano le uscite in fila. */
+  letter(id: string) {
+    const outs = this.parts.flatMap(outsOf);
+    return outs.length === this.parts.length ? wireLetter(id, this.leverCount) : wireLetter('p' + (outs.indexOf(id) + 1), this.leverCount);
+  }
+  /** I due numeri di una somma: A e B fanno il primo, C e D il secondo. */
+  addends = (l: Bit[]) => [2 * l[0] + l[1], 2 * l[2] + l[3]];
   describe(l: Bit[]) {
+    if (this.def?.adds) return this.addends(l).join(' + ');
     if (this.byHand) return `la leva ${l[0] ? 'su' : 'giù'} e la freccia verso ${l[1] ? 'la lampada' : 'la pila'}`;
     if (l.length === 1) return l[0] ? 'la leva su' : 'la leva giù';
-    return ['tutte e due le leve giù', 'solo la leva B su', 'solo la leva A su', 'tutte e due le leve su'][l[0] * 2 + l[1]];
+    const up = LEVERS.filter((_, i) => l[i]), all = l.length === 2 ? 'tutte e due le leve' : 'tutte le leve';
+    if (!up.length || up.length === l.length) return `${all} ${up.length ? 'su' : 'giù'}`;
+    return up.length === 1 ? `solo la leva ${up[0]} su` : `le leve ${up.slice(0, -1).join(', ')} e ${up.at(-1)} su`;
   }
 
   // ---------- quaderno ----------
+  /** Le macchine che ricordano non hanno una tabella: nel quaderno c'è una striscia per storia, oppure quella delle ultime mosse. */
+  strips: Strip[] = $derived.by(() => {
+    if (!this.recalls) return [];
+    const levers = (list: { levers: Bit[]; taps?: [number, number] }[]): Strip['rows'] => LEVERS.slice(0, this.leverCount).map((head, n) => ({ head, cells: list.map((s) => ({ value: s.levers[n], ...(s.taps?.[0] === n && { taps: s.taps[1] }) })) }));
+    const names = this.many?.map((o) => o.head ?? o.name) ?? [this.def!.lampName ?? 'lampada'];
+    const bit = (o: number | null | undefined, n: number) => (o == null ? o : (o >> n) & 1);
+    if (!this.def!.stories) return [{ name: 'Le tue mosse', rows: [...levers(this.diary), ...names.map((head, n) => ({ head, cells: this.diary.map((d) => ({ value: bit(d.out, n) })) }))], now: this.diary.length - 1, right: null }];
+    const tally = this.def!.tally, one = tally || this.def!.notes;
+    /** dove le lampade fanno un numero, o una musica, c'è una riga sola */
+    const whole = (x: Scene, v: Verdict | undefined): StripCell => {
+      const mark = typeof x.look === 'string' ? x.look : x.look && 'run' in x.look ? 'run' as const : undefined;
+      const goal = mark ? undefined : typeof x.look === 'object' && 'balls' in x.look ? x.look.balls : this.sum(this.due(x))!;
+      return { value: v && (typeof x.look === 'object' && 'balls' in x.look ? v.value : this.sum(v.value)), goal, mark, wrong: v && !v.ok };
+    };
+    return this.def!.stories.map((s, i) => ({
+      name: s.name, right: this.right(i), now: this.telling?.story === i ? this.telling.scene : null,
+      rows: [...levers(s.scenes), ...(one || names.length === 1 ? [tally?.out ?? (this.def!.notes ? 'musica' : this.def!.object === 'marbles' ? 'biglie' : names[0])] : names).map((head, n) => ({
+        head, cells: s.scenes.map((x, k): StripCell => {
+          const v = this.told[i]?.[k], value = bit(v?.value, n);
+          return one || names.length === 1 ? whole(x, v) : { value, goal: x.want[n], wrong: value !== undefined && value !== x.want[n] };
+        }),
+      }))],
+    }));
+  });
+  /** La striscia da tenere in vista dove ce ne sta una sola: quella recitata, se no quella sbagliata, se no la prima da provare. */
+  strip: number = $derived(Math.max(0, this.telling?.story ?? [false, null].map((r) => this.strips.findIndex((s) => s.right === r)).find((i) => i >= 0) ?? 0));
   columns: Column[] = $derived.by(() => {
     const l = this.level, compare = this.mode === 'explore' && l.kind === 'explore' ? l.compare : undefined;
     const c: Column[] = [{ id: 'A', head: 'A' }];
-    if (this.leverCount === 2) c.push(this.byHand ? { id: 'B', head: 'freccia', arrow: true } : { id: 'B', head: 'B' });
+    for (const id of LEVERS.slice(1, this.leverCount)) c.push(this.byHand ? { id, head: 'freccia', arrow: true } : { id, head: id });
     if (compare) c.push({ id: 'cmp', head: compare });
-    for (const id of this.inner) if (this.probes.includes(id)) c.push({ id: 'src:' + id, head: 'filo ' + wireLetter(id), sub: this.electric ? '' : (this.parts.find((p) => p.id === id)?.type ?? '') });
+    if (this.def?.store) return [c[0], { id: 'B', head: 'B' }, ...(this.quiz?.do === 'store' && this.quiz.copy ? [{ id: 'want', head: 'deve' }] : []), { id: 'out', head: 'ricorda' }];
+    for (const id of this.inner) if (this.probes.includes(id)) c.push({ id: 'src:' + id, head: 'filo ' + this.letter(id), sub: this.electric ? '' : nameOf(this.parts.find((p) => p.id === partOf(id))!.type!) });
+    const tally = this.def?.tally;
+    if (tally) return [...c, ...(tally.want ? [{ id: 'want', head: tally.want }] : []), { id: 'out', head: tally.out }];
     if (this.many) return [...c, ...this.many.map((o, i) => ({ id: 'lamp:' + i, head: o.head ?? o.name }))];
     if (this.hasGoal) c.push({ id: 'want', head: this.counting ? 'leve su' : 'deve fare' });
     c.push({ id: 'out', head: this.counting ? 'dice' : this.hasGoal ? 'fa' : compare ? 'questo' : (this.def?.lampName ?? 'lampada') });
@@ -1274,38 +1711,40 @@ export class Game {
   });
   /** undefined = riga non ancora provata */
   cell(col: Column, row: Bit[]): number | null | undefined {
-    if (col.id === 'A') return row[0];
-    if (col.id === 'B') return row[1];
-    if (col.id === 'want') return this.wanted(row);
+    if (isLever(col.id)) return row[LEVERS.indexOf(col.id)];
+    if (this.def?.store) return (col.id === 'want' && this.quiz?.do === 'store' ? this.quiz.cells : this.cells)[2 * row[0] + row[1]];
+    if (col.id === 'want') return this.sum(this.wanted(row));
     if (col.id === 'cmp') return GATES[(this.level as { compare: Gate }).compare].f(row[0], row[1]);
     const key = rowKey(row);
     const now = same(key, this.levers);
     if (!(key in this.seen)) return undefined;
     if (col.id.startsWith('lamp:')) return this.seen[key] === null ? null : (this.seen[key]! >> Number(col.id.slice(5))) & 1;
-    if (col.id === 'out') return (now && this.dark) || (this.asking && this.quiz) ? undefined : this.seen[key];
+    if (col.id === 'out') return (now && this.dark) || (this.asking && this.quiz) ? undefined : this.sum(this.seen[key]);
     const src = col.id.slice(4);
     if (now && this.known && !this.known.has(src)) return undefined;
     return simulate({ ...this.circuit, wires: this.whole ?? this.wires }, row).values[src];
   }
   /** Il valore giusto per una casella del quaderno, se c'è una richiesta. */
   goal(col: Column, row: Bit[]): number | null {
-    if (col.id === 'out') return this.wanted(row);
+    if (this.def?.store) return null;
+    if (col.id === 'out') return this.hasGoal ? this.sum(this.wanted(row)) : null;
     return col.id.startsWith('lamp:') ? (this.wanted(row)! >> Number(col.id.slice(5))) & 1 : null;
   }
-  get stepColumn() {
-    return this.slow && this.slow.at ? 'src:' + this.slow.order[this.slow.at - 1] : null;
-  }
+  /** La riga del quaderno che si sta guardando sul banco. */
+  isNow = (row: Bit[]) => row.every((x, i) => x === this.levers[i]);
+  /** La colonna del filo a cui è arrivato il passo passo. */
+  stepping = (c: Column) => !!this.slow?.at && c.id.startsWith('src:') && partOf(c.id.slice(4)) === this.slow.order[this.slow.at - 1];
 
   // ---------- cosa deve disegnare la scena ----------
   view: View = $derived.by(() => {
     const l = this.level, gate = this.mode === 'explore' && l.kind === 'explore' ? l.gate : null, q = this.quiz;
     const open = !!gate && (gate === 'FILO' || this.phase === 'try' || this.phase === 'full' || this.inside);
     const c = this.circuit;
-    const run = simulate(c, this.levers), v: Values = run.values, flow = this.electric ? currents(c, this.levers, run) : null;
+    const run = (this.recalls ? this.react(this.levers) : simulate(c, this.levers)), v: Values = run.values, flow = this.electric ? currents(c, this.levers, run) : null;
     if (l.kind === 'mystery') v.p1 = v.L = this.result(this.levers) as Bit; // il circuito non sa che pezzo c'è nella scatola
     if (this.hidden) for (const w of this.wires) if (isLamp(w.to)) v[w.from] = null; // il pezzo che accende la lampada non fa la spia
-    if (this.known) for (const p of this.parts) if (!this.known.has(p.id)) v[p.id] = null;
-    const fresh = this.slow ? (this.slow.at ? [this.slow.order[this.slow.at - 1]] : ['A', 'B']) : [];
+    if (this.known) for (const p of this.parts) if (!this.known.has(p.id)) for (const id of outsOf(p)) v[id] = null;
+    const fresh = this.slow ? (this.slow.at ? [this.slow.order[this.slow.at - 1]] : LEVERS) : [];
     // sul banco dei componenti un morsetto è acceso quando lo è uno dei suoi fili
     const pin = (t: string, out: boolean): Bit | null => {
       const list = flow ? this.wires.flatMap((w, i) => ((out ? w.from : w.to) === t ? [v[w.from] === null ? null : flow.wires[i].value] : [])) : [];
@@ -1314,6 +1753,7 @@ export class Game {
     const lampValue = (id: string): Bit | null => {
       if (this.hidden || this.dark) return null;
       if (gate) return this.result(this.levers) as Bit;
+      if (this.recalls && !run.stable) return null;
       return read(c, v, id);
     };
     const names = this.def?.leverNames;
@@ -1326,26 +1766,35 @@ export class Game {
       key: `${this.cur}/${this.free ? 0 : this.round}/${this.stamp}`,
       scene: open ? 'bridges' : 'bench',
       gate,
-      levers: this.levers.slice(0, this.byHand ? 1 : 2).map((on, i) => ({ on, label: names?.[i] ?? [] })),
+      levers: this.levers.slice(0, this.byHand ? 1 : 4).map((on, i) => ({ on, label: names?.[i] ?? [], button: this.button(i) })),
       lamps: this.many
-        ? this.many.map((o) => ({ id: o.id, kind: o.kind, value: lampValue(o.id), label: o.name, at: o.at, size: o.size }))
+        ? this.many.map((o) => ({ id: o.id, kind: o.kind, value: lampValue(o.id), label: o.label ?? o.name, at: o.at, size: o.size }))
         : this.free
         ? this.lamps.map((id) => ({ id, kind: 'bulb' as const, value: lampValue(id), label: 'vale ' + id[1] }))
         : [
           { id: 'L', kind: this.def?.object ?? 'bulb', value: lampValue('L'), label: this.def?.lampName ?? 'lampada' },
           ...(this.twin ? [{ id: TWIN_LAMP, kind: 'bulb' as const, value: lampValue(TWIN_LAMP), label: '' }] : []),
         ],
+      show: this.def?.show ?? null,
+      count: this.poured,
+      cells: this.def?.store ? this.cells : null,
+      step: this.drawers ? this.drawer : null,
+      quiet: !!this.drawers,
+      timed: this.alive,
+      low: this.def?.low ?? null,
       parts: c.parts.map((p) => ({
         id: p.id, type: p.type, box: !!p.box, x: p.x, y: p.y,
-        inputs: [pin(p.id + ':0', false), pin(p.id + ':1', false)], out: pin(p.id, true),
+        inputs: [0, 1, 2, 3].slice(0, Math.max(2, p.type ? inputsOf(p.type) : 2)).map((n) => pin(`${p.id}:${n}`, false)), out: pin(p.id, true), outs: outsOf(p).map((id) => pin(id, true)),
+        cells: p.type === 'MEMORIA' ? cellsOf(p.id, this.memory) : (p.notes ?? []),
         active: !!this.slow && this.slow.order[this.slow.at - 1] === p.id, selected: this.selected === p.id,
         turned: !!p.turned, closed: isTransistor(p.type) && !this.hidden ? run.state[p.id] : null, lit: !this.hidden && !!flow?.parts.has(p.id), rev: p.rev ?? 0,
       })),
       wires: this.wires.map((w, i) => ({
         ...w, value: flow && v[w.from] !== null ? flow.wires[i].value : v[w.from], back: !!flow?.wires[i].back,
-        travel: fresh.includes(w.from), selected: this.selected === 'w' + wireId(w),
+        travel: fresh.includes(partOf(w.from)), selected: this.selected === 'w' + wireId(w),
       })).filter((w) => !spare(w)),
-      probes: this.inner.filter((id) => this.wires.some((w) => w.from === id && !isLamp(w.to))).map((id) => ({ id, letter: wireLetter(id), value: v[id], on: this.probes.includes(id) })),
+      // dove la macchina ricorda le palline servono solo alle domande: i fili di mezzo non hanno una colonna nel quaderno
+      probes: ((this.recalls && q?.do !== 'cut') || this.def?.adds ? [] : this.inner).filter((id) => this.wires.some((w) => w.from === id && !isLamp(w.to))).map((id) => ({ id, letter: this.letter(id), value: v[id], on: this.probes.includes(id) })),
       digits: this.detailed,
       hidden: this.hidden,
       editable: this.editable,

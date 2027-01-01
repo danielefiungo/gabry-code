@@ -1,12 +1,13 @@
 // Materiali, etichette, forme e animazioni condivise.
 import * as THREE from 'three';
+import { LEVER_TINTS } from '../game/view';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import type { Bit, Gate } from '../game/circuit';
 
 export const C = {
   ink: '#2a1a12', wood: '#e9bd7c', woodDark: '#b37a3f', board: '#17616a', deep: '#0c3a3f',
   coral: '#f0643f', sky: '#5cbbee', pink: '#f59ab8', white: '#fbf5ea', ivory: '#cbc7ba', on: '#ffd52e', off: '#0a2b2f', unknown: '#5b9da2',
-  leverA: '#b394ea', leverB: '#86d6a0', brass: '#d9a441', table: '#84532f', steel: '#c3cfcf',
+  leverA: LEVER_TINTS[0], leverB: LEVER_TINTS[1], brass: '#d9a441', table: '#84532f', steel: '#c3cfcf',
 };
 export const GATE_COLOR: Record<Gate, string> = { AND: C.coral, OR: C.sky, NOT: C.pink, NAND: C.coral };
 
@@ -52,6 +53,8 @@ export function metal(kind: keyof typeof METALS) {
 }
 export const signal = (v: Bit | null) => (v === null ? mat(C.unknown, { rough: 0.6 }) : v ? mat(C.on, { rough: 0.35, glow: 0.55 }) : mat(C.off, { rough: 0.45 }));
 
+/** I segni che non si scrivono: un disegno in un quadrato di lato 1, con il centro in 0, 0. */
+export const GLYPHS = new Map<string, (g: CanvasRenderingContext2D) => void>();
 const texts = new Map<string, THREE.CanvasTexture>();
 /** Etichetta di testo come texture trasparente. */
 export function textTexture(text: string, color = C.ink, weight = 800, w = 256, h = 128, size = 88, plate = '') {
@@ -66,13 +69,24 @@ export function textTexture(text: string, color = C.ink, weight = 800, w = 256, 
     const lines = text.split('\n');
     const fit = Math.min(1, (w - 12) / Math.max(...lines.map((l) => g.measureText(l).width)));
     g.font = `${weight} ${size * fit}px Lexend, Verdana, sans-serif`;
-    if (plate) {
+    if (plate && !GLYPHS.has(text)) {
       // una targhetta: la scritta non si confonde con i fori
       const pw = Math.min(w - 4, Math.max(...lines.map((l) => g.measureText(l).width)) + size * fit * 0.7), ph = Math.min(h - 4, (lines.length * 1.15 + 0.3) * size * fit);
       g.fillStyle = plate;
       g.beginPath();
       g.roundRect((w - pw) / 2, (h - ph) / 2, pw, ph, 14);
       g.fill();
+    }
+    const glyph = GLYPHS.get(text);
+    if (glyph) {
+      g.fillStyle = plate;
+      g.beginPath();
+      g.roundRect(w / 2 - size * 0.8, h / 2 - size * 0.8, size * 1.6, size * 1.6, 14);
+      g.fill();
+      g.translate(w / 2, h / 2);
+      g.scale(size * 1.3, size * 1.3);
+      glyph(g);
+      lines.length = 0;
     }
     g.fillStyle = color;
     g.textAlign = 'center';

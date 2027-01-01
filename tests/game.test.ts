@@ -40,7 +40,11 @@ const game = () => {
   g.autoplay = false;
   return g;
 };
-const tick = () => new Promise((r) => setTimeout(r, 40));
+/** Aspetta la fine della prova in corso, anche se il computer è lento. */
+const tick = async (g: Game) => {
+  do await new Promise((r) => setTimeout(r, 20));
+  while (g.busy);
+};
 const ids = (g: Game) => g.actions.map((a) => a.id);
 const fillAll = (g: Game) => g.rows.forEach((r) => g.setRow(r));
 /** Dall'inizio del livello alle prove da scegliere. */
@@ -117,7 +121,7 @@ describe('livelli', () => {
       expect(g.columns.map((c) => c.id)).not.toContain('cmp');
       g.place(l.gate as Gate);
       g.act('test');
-      await tick();
+      await tick(g);
       expect(g.stars(l.id)).toEqual([true, true, true, true]);
       expect(events.at(-1)).toBe(l.id === 'nand' ? 'chapter' : 'level');
       g.act('next');
@@ -194,7 +198,7 @@ describe('livelli', () => {
         g.start(i, round);
         g.place(gate);
         g.act('test');
-        await tick();
+        await tick(g);
         expect(g.phase === 'ok', `${round} ${gate}`).toBe(gate === good);
       }
   });
@@ -212,10 +216,10 @@ describe('livelli', () => {
     g.act('question');
     expect(g.tray).toEqual(['AND', 'OR', 'NOT']);
     g.place('OR');
-    await tick();
+    await tick(g);
     expect([g.solved, g.busy, g.parts.at(-1)!.type]).toEqual([false, false, null]);
     g.place('NOT');
-    await tick();
+    await tick(g);
     expect(g.solved).toBe(true);
     g.act('question');
     expect(g.parts.length).toBe(1);
@@ -223,7 +227,7 @@ describe('livelli', () => {
     g.act('next');
     wire(g, 'A>p1:0 A>p1:1 p1>L');
     g.act('test');
-    await tick();
+    await tick(g);
     g.act('next');
     fillAll(g);
     g.probe('p1');
@@ -237,7 +241,7 @@ describe('livelli', () => {
     expect([g.solved, g.levers]).toEqual([true, [1, 1]]);
     g.act('question');
     g.place('AND');
-    await tick();
+    await tick(g);
     g.act('question');
     expect(g.stars('travestito')).toEqual([true, true, true, true]);
     const c = g.columns.find((c) => c.id === 'src:p1')!;
@@ -265,11 +269,11 @@ describe('livelli', () => {
     g.start(levelIndex('tuttonand'));
     wire(g, 'p1>p2:0 p1>p2:1 p2>L');
     g.act('test');
-    await tick();
+    await tick(g);
     g.act('next');
     wire(g, 'A>p1:0 A>p1:1 B>p2:0 B>p2:1 p1>p3:0 p2>p3:1 p3>L');
     g.act('test');
-    await tick();
+    await tick(g);
     expect(g.stars('tuttonand')).toEqual([true, true]);
     g.start(levelIndex('scale'));
     fillAll(g);
@@ -290,7 +294,7 @@ describe('livelli', () => {
     g.act('next');
     wire(g, 'A>p1:0 B>p1:1 A>p2:0 B>p2:1 p1>p3:0 p2>p3:1 p3>L');
     g.act('test');
-    await tick();
+    await tick(g);
     expect(g.stars('scale')).toEqual([true, true, true]);
   });
 
@@ -302,7 +306,7 @@ describe('livelli', () => {
     g.place('AND');
     wire(g, 'A>p1:0 B>p1:1 p1>L2');
     g.act('test');
-    await tick();
+    await tick(g);
     expect(g.stars('somma')).toEqual([true, false, false, false]);
     const key = g.view.key;
     g.act('next');
@@ -313,19 +317,19 @@ describe('livelli', () => {
     g.place('AND');
     wire(g, 'A>p1:0 B>p1:1 A>p2:0 B>p2:1 p1>L1 p2>L2');
     g.act('test');
-    await tick();
+    await tick(g);
     expect(g.message).toContain('dice 3. Deve dire 2');
     g.act('clear');
     (['OR', 'AND', 'NOT', 'AND'] as Gate[]).forEach((x) => g.place(x));
     wire(g, 'A>p1:0 B>p1:1 A>p2:0 B>p2:1 p2>p3:0 p1>p4:0 p3>p4:1 p4>L1 p2>L2');
     g.act('test');
-    await tick();
+    await tick(g);
     expect(g.stars('somma')).toEqual([true, true, true, false]);
     g.act('clear');
     for (let i = 0; i < 5; i++) g.place('NAND');
     wire(g, 'A>p1:0 B>p1:1 A>p2:0 p1>p2:1 p1>p3:0 B>p3:1 p2>p4:0 p3>p4:1 p1>p5:0 p1>p5:1 p4>L1 p5>L2');
     g.act('test');
-    await tick();
+    await tick(g);
     expect(g.stars('somma')).toEqual([true, true, true, true]);
     g.undo();
     expect(g.wires.length).toBe(11);
@@ -346,7 +350,7 @@ describe('livelli', () => {
     wire(g, 'A>p1:0 B>p1:1 p1>L');
     g.act('test');
     for (let i = 0; i < 9; i++) g.undo();
-    await tick();
+    await tick(g);
     expect([g.wires.length, g.canUndo]).toEqual([3, true]);
     g.undo();
     expect(g.wires.length).toBe(2);
@@ -431,14 +435,14 @@ describe('niente si perde e niente si spreca', () => {
     g.start(levelIndex('oggetti'));
     g.place('AND');
     g.act('test');
-    await tick();
+    await tick(g);
     g.flip(0);
     expect(ids(g)).toContain('hint');
     g.act('hint');
     g.place('OR');
     expect(ids(g)).toContain('hint');
     g.act('test');
-    await tick();
+    await tick(g);
     expect([g.phase, ids(g).includes('hint')]).toEqual(['ok', false]);
   });
   it('senza fili alla lampada non si collauda', () => {
@@ -468,7 +472,7 @@ describe('niente si perde e niente si spreca', () => {
         for (const t of list) {
           g.place(t);
           g.act('test');
-          await tick();
+          await tick(g);
         }
       }
       return g.stars('oggetti');

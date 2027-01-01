@@ -124,6 +124,19 @@ describe('il motore audio si ferma quando non serve', () => {
     expect(made[0].state).toBe('running');
     s.set(false, false);
   });
+  it('dove suona la macchina la musica tace, anche con una fanfara', () => {
+    const s = new Sound(), to: number[] = [];
+    s.unlock();
+    (s as any).tune.gain.setTargetAtTime = (v: number) => to.push(v);
+    s.watch(null, { quiet: true, lamps: [] } as never);
+    s.play('level');
+    s.set(false, true);
+    s.set(true, true);
+    expect(new Set(to)).toEqual(new Set([0]));
+    s.watch(null, { quiet: false, lamps: [] } as never);
+    expect(to.at(-1)).toBeGreaterThan(0);
+    s.set(false, false);
+  });
   it('tornando al gioco con tutto spento resta fermo', () => {
     const s = new Sound();
     s.unlock();

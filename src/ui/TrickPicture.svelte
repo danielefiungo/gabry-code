@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { isTransistor, type Piece } from '../game/circuit';
+  import { inputsOf, isTransistor, type Piece } from '../game/circuit';
   import type { Trick } from '../game/levels';
   let { trick, thumbs }: { trick: Trick; thumbs: Record<Piece, string> } = $props();
 
@@ -13,8 +13,13 @@
     const [t, x, y] = trick.parts[f as number];
     return [x + 27, y - (isTransistor(t) ? 9 : 0)]; // la strada dei transistor passa in alto
   };
-  const to = (p: number | 'L', n?: number): [number, number] => (p === 'L' ? [280, 60] : [trick.parts[p][1] - 27, trick.parts[p][2] + (trick.parts[p][0] === 'DIODO' ? 0 : n ? 8 : -9)]);
+  const to = (p: number | 'L', n?: number): [number, number] => (p === 'L' ? [280, 60] : [trick.parts[p][1] - 27, trick.parts[p][2] + (inputsOf(trick.parts[p][0]) === 1 ? 0 : n ? 8 : -9)]);
   const path = (a: [number, number], b: [number, number]) => {
+    // un filo che torna indietro gira intorno al pezzo: sopra se arriva in alto, sotto se arriva in basso
+    if (b[0] < a[0]) {
+      const y = b[1] < 50 ? 10 : 112;
+      return `M${a}C${a[0] + 26},${a[1]} ${a[0] + 26},${y} ${a[0]},${y}L${b[0]},${y}C${b[0] - 26},${y} ${b[0] - 26},${b[1]} ${b}`;
+    }
     const h = Math.max(14, (b[0] - a[0]) / 2);
     return `M${a}C${a[0] + h},${a[1]} ${b[0] - h},${b[1]} ${b}`;
   };

@@ -2,7 +2,7 @@
   import { onMount, untrack } from 'svelte';
   import { Sound } from './audio/audio';
   import { moodOf, playlist } from './audio/moments';
-  import type { Piece } from './game/circuit';
+  import { LEVERS, type Piece } from './game/circuit';
   import { Game, levelIndex } from './game/game.svelte';
   import type { View } from './game/view';
   import { Stage, type Rect } from './scene/stage';
@@ -32,7 +32,8 @@
     try {
       thumbs = Stage.thumbs();
       const s = new Stage(canvas, {
-        flip: (i) => game.flip(i),
+        press: (i) => game.press(i),
+        release: (i) => game.release(i),
         connect: (a, b) => game.connect(a, b),
         disconnect: (t) => game.disconnect(t),
         tapPin: (t) => game.tapPin(t),
@@ -152,16 +153,19 @@
     sound.unlock();
   }
 
+  /** Le leve hanno il tasto con la loro lettera. */
+  const lever = (k: string) => LEVERS.slice(0, game.leverCount).indexOf(k.toUpperCase());
   function keys(e: KeyboardEvent) {
     stage?.wake();
     if (game.screen !== 'play' || (e.target as HTMLElement).tagName === 'INPUT') return;
     if (e.repeat) return; // un tasto tenuto premuto vale una volta
     const k = e.key.toLowerCase();
+    if (game.comic) return void (k === 'escape' && (game.comic = false)); // sotto il fumetto il banco sta fermo
     if ((e.ctrlKey || e.metaKey) && k === 'z') {
       e.preventDefault();
       game.undo();
     } else if (e.ctrlKey || e.metaKey || e.altKey) return;
-    else if (k === 'a' || k === 'b') game.flip(k === 'a' ? 0 : 1);
+    else if (lever(k) >= 0) game.press(lever(k));
     else if (/^[c-j]$/.test(k)) game.probe('p' + (k.charCodeAt(0) - 98));
     else if (/^[1-4]$/.test(k)) game.choose(Number(k) - 1);
     else if (k === 'delete' || k === 'backspace') game.removeSelected();
@@ -169,8 +173,8 @@
   }
 </script>
 
-<svelte:window onkeydown={keys} onpopstate={back} onpointerdown={() => { sound.unlock(); stage?.wake(); }} />
-<svelte:document onvisibilitychange={() => { sound.pause(document.hidden); stage?.wake(); if (document.hidden) game.stay(); else comeBack(game.screen === 'play'); }} />
+<svelte:window onkeydown={keys} onkeyup={(e) => game.release(lever(e.key))} onblur={() => LEVERS.forEach((_, i) => game.release(i))} onpopstate={back} onpointerdown={() => { sound.unlock(); stage?.wake(); }} />
+<svelte:document onvisibilitychange={() => { sound.pause(document.hidden); stage?.wake(); game.asleep = document.hidden; if (document.hidden) game.stay(); else comeBack(game.screen === 'play'); }} />
 
 <canvas bind:this={canvas} aria-label="Banco di lavoro. Tasti A e B per muovere le leve."></canvas>
 
@@ -189,7 +193,7 @@
   {:else if game.screen === 'notes'}
     <Notes {game} {thumbs} />
   {:else}
-    <Play {game} {thumbs} {controls} onhole={hole} ondrag={(g, e) => stage?.dragFromTray(g, e)} ontidy={() => stage && game.arrange(stage.tidy())} onsay={() => sound.play('say')} oncall={(t, strong) => stage?.beckon(t, strong)} />
+    <Play {game} {thumbs} {controls} onhole={hole} ondrag={(g, e) => stage?.dragFromTray(g, e)} ontidy={() => stage && game.arrange(stage.tidy())} onpanels={Stage.panels} onsay={() => sound.play('say')} oncall={(t, strong) => stage?.beckon(t, strong)} />
     {#if earned}<img class="earned" src={thumbs[earned.gate]} alt="" {@attach fly} />{/if}
   {/if}
 {/if}

@@ -67,7 +67,11 @@ const game = (random?: () => number) => {
   g.autoplay = false;
   return g;
 };
-const tick = () => new Promise((r) => setTimeout(r, 40));
+/** Aspetta la fine della prova in corso, anche se il computer è lento. */
+const tick = async (g: Game) => {
+  do await new Promise((r) => setTimeout(r, 20));
+  while (g.busy);
+};
 const wire = (g: Game, list: string) => list.split(' ').forEach((w) => g.connect(...(w.split('>') as [string, string])));
 const at = (g: Game, id: string, round = 0) => {
   g.start(levelIndex(id), round);
@@ -75,7 +79,7 @@ const at = (g: Game, id: string, round = 0) => {
 };
 const test = async (g: Game) => {
   g.act('test');
-  await tick();
+  await tick(g);
   return g.phase === 'ok';
 };
 const lit = (g: Game, on = 1) => g.cards.flatMap((c, i) => (g.result(c.levers) === on ? [i] : []));
@@ -303,10 +307,10 @@ describe('contenuti', () => {
     LEVELS.forEach((l, i) => {
       if (l.kind !== 'build') return;
       l.rounds.forEach((r, k) => {
-        if (r.quiz || !(r.want || r.lamps)) return;
+        if (r.quiz || r.stories || r.compose || !(r.want || r.lamps)) return;
         g.start(i, k);
         expect(g.rows.every((x) => g.result(x) === g.wanted(x)), `${l.id} ${k}`).toBe(false);
-        for (const o of r.lamps ?? []) expect(o.want.length).toBe(g.rows.length);
+        for (const o of r.lamps ?? []) expect(o.want!.length).toBe(g.rows.length);
       });
     });
     for (const t of TRICKS) expect(LEVELS[levelIndex(t.level)].stars[t.star], t.name).toBeTruthy();

@@ -10,7 +10,11 @@ const game = () => {
 };
 const at = (g: Game, id: string, round = 0) => g.start(levelIndex(id), round);
 const fillAll = (g: Game) => g.rows.forEach((r) => g.setRow(r));
-const tick = () => new Promise((r) => setTimeout(r, 40));
+/** Aspetta la fine della prova in corso, anche se il computer è lento. */
+const tick = async (g: Game) => {
+  do await new Promise((r) => setTimeout(r, 20));
+  while (g.busy);
+};
 const wire = (g: Game, list: string) => list.split(' ').forEach((w) => g.connect(...(w.split('>') as [string, string])));
 
 describe('obiettivo e risposta', () => {
@@ -21,7 +25,7 @@ describe('obiettivo e risposta', () => {
     g.place('AND');
     wire(g, 'A>p1:0 B>p1:1 p1>L');
     g.act('test');
-    await tick();
+    await tick(g);
     expect(g.bubble).toMatchObject({ tone: 'bad', move: 'Cambia qualcosa e riprova.' });
     expect(g.task).toBe(goal);
     g.flip(0);
@@ -46,7 +50,7 @@ describe('obiettivo e risposta', () => {
     at(g, 'dentro');
     wire(g, 'A>p1:1 B>p2:1');
     g.act('test');
-    await tick();
+    await tick(g);
     expect(g.bubble!.move).toBe('Vai avanti, oppure chiudi la scatola e riprovala.');
   });
   it('la risposta su una luce in alto si mette in basso', async () => {
@@ -55,7 +59,7 @@ describe('obiettivo e risposta', () => {
     g.place('DIODO', { x: 0.5, y: 0.67 }); // resta il filo da A: la corrente torna a «luce A»
     g.tapPart('p2');
     g.act('test');
-    await tick();
+    await tick(g);
     expect([g.bubble!.text.includes('luce A'), g.bubble!.low]).toEqual([true, true]);
   });
 });
@@ -94,7 +98,7 @@ describe('a chi tocca', () => {
     expect(kind(g)).toBe('action test');
     g.act('test');
     expect(g.turn).toBeNull(); // durante il collaudo nessun richiamo
-    await tick();
+    await tick(g);
     expect(g.turn).toEqual({ kind: 'action', at: ['hint'], late: true });
     at(g, 'tuttonand');
     expect(kind(g)).toBe('pins L,p1,p2,p2:0,p2:1');

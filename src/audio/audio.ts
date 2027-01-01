@@ -9,7 +9,9 @@ import { hz, Synth } from './synth';
 
 const MUSIC_VOLUME = 0.14;
 /** Ogni pezzo ha la sua nota. */
-const NOTE: Record<Piece, number> = { AND: 67, OR: 72, NOT: 76, NAND: 79, NPN: 72, PNP: 76, DIODO: 79, LED: 84, FILO: 60 };
+const NOTE: Record<Piece, number> = { AND: 67, OR: 72, NOT: 76, NAND: 79, NPN: 72, PNP: 76, DIODO: 79, LED: 84, FILO: 60, PIU: 84, RICORDO: 79, FOTO: 76, CAMBIA: 79, OROLOGIO: 72, CONTA: 76, MEMORIA: 79, CASSETTI: 84 };
+
+const siren = (kind: string) => kind === 'alarm' || kind === 'museum';
 
 export class Sound {
   private ctx: AudioContext | null = null;
@@ -20,6 +22,8 @@ export class Sound {
   private when = 0;
   private bellTimer = 0;
   private wail = false;
+  /** qui suona la macchina: la musica del gioco tace */
+  private quiet = false;
   private hidden = false;
   private nap = 0;
   private list = HOME;
@@ -64,7 +68,7 @@ export class Sound {
   }
   /** Durante una fanfara la musica si fa da parte. */
   private duck(seconds: number) {
-    if (!this.musicOn) return;
+    if (!this.musicOn || this.quiet) return;
     const t = this.ctx!.currentTime, g = this.tune.gain;
     g.cancelScheduledValues(t);
     g.setTargetAtTime(MUSIC_VOLUME * 0.3, t, 0.04);
@@ -82,17 +86,22 @@ export class Sound {
     else if (this.musicOn || this.soundOn) void this.ctx.resume();
     else this.nap = window.setTimeout(() => void this.ctx?.suspend(), 2000); // prima la musica finisce di sfumare
   }
+  /** La musica sfuma fino al volume che deve avere adesso. */
+  private fade(seconds = 0.4) {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime, g = this.tune.gain;
+    g.cancelScheduledValues(t);
+    g.setTargetAtTime(this.musicOn && !this.quiet ? MUSIC_VOLUME : 0, t, seconds);
+  }
   private refresh() {
     const c = this.ctx;
     if (!c) return;
     if (this.musicOn && !this.timer) {
-      this.tune.gain.cancelScheduledValues(c.currentTime);
-      this.tune.gain.setTargetAtTime(MUSIC_VOLUME, c.currentTime, 0.4);
+      this.fade();
       this.when = c.currentTime + 0.15;
       this.timer = window.setInterval(() => this.schedule(), 90);
     } else if (!this.musicOn && this.timer) {
-      this.tune.gain.cancelScheduledValues(c.currentTime);
-      this.tune.gain.setTargetAtTime(0, c.currentTime, 0.4);
+      this.fade();
       clearInterval(this.timer);
       this.timer = 0;
     }
@@ -124,6 +133,9 @@ export class Sound {
       case 'box': this.fx.knock(t + 0.15, 500, 0.9, 0.12); this.fx.tone(120, t + 0.15, 0.2, 0.5, { to: 70 }); break;
       case 'off': this.fx.tone(520, t, 0.35, 0.16, { to: 140 }); break;
       case 'open': [67, 72, 76].forEach((n, i) => this.fx.marimba(n, t + i * 0.08, 0.35)); break;
+      case 'do': this.chime(72, t); break;
+      case 're': this.chime(74, t); break;
+      case 'mi': this.chime(76, t); break;
       case 'tap': this.fx.tone(760, t, 0.05, 0.13); break;
       case 'probe': this.fx.marimba(84, t, 0.3); break;
       case 'step': this.fx.marimba(72, t, 0.22); break;
@@ -140,16 +152,39 @@ export class Sound {
     }
   }
 
+  /** Una nota del carillon: una lamina di metallo. */
+  private chime(n: number, t: number, v = 0.3) {
+    for (const [m, k, long] of [[1, 1, 0.9], [3.01, 0.28, 0.4], [6.2, 0.1, 0.2]]) this.fx.tone(hz(n) * m, t, long, v * k);
+  }
+  /** Gli oggetti che vanno avanti da soli hanno un suono loro, piano: si ripete a ogni battito. */
+  private alone(prev: View, now: View, t: number): boolean {
+    const num = (v: View) => v.lamps.reduce((n, l) => 2 * n + (l.value ?? 0), 0), a = num(prev), b = num(now);
+    switch (now.show ?? now.lamps[0]?.kind) {
+      case 'car': if (a !== b) this.fx.knock(t, b ? 1500 : 1050, 0.4, 0.035); return true;
+      case 'glowdie': if (a !== b) this.fx.tone(hz(72 + 2 * b), t, 0.07, 0.11, { type: 'triangle' }); return true;
+      case 'turnstile': if (a !== b) { this.fx.knock(t, 900, 0.7, 0.06); this.fx.marimba(72 + b, t + 0.08, 0.28); } return true;
+      case 'marbles': if (now.count > prev.count) { this.fx.knock(t + 0.1, 2300, 0.5, 0.05); this.fx.tone(1480, t + 0.1, 0.09, 0.12, { to: 1100 }); this.fx.knock(t + 0.24, 2600, 0.25, 0.04); } return true;
+      case 'photo': if (prev.levers[1]?.on && !now.levers[1]?.on) { this.fx.knock(t, 2400, 0.6, 0.03); this.fx.knock(t + 0.07, 1700, 0.5, 0.04); } return true;
+      // ogni volta che si apre un cassetto suonano le campane accese, anche se sono le stesse di prima
+      case 'musicbox': now.lamps.forEach((l, i) => l.value === 1 && (now.step !== prev.step || prev.lamps[i]?.value !== 1) && this.chime([72, 74, 76][i], t)); return true;
+      default: return false;
+    }
+  }
   /** Confronta due stati del banco e fa suonare quello che è cambiato. */
   watch(prev: View | null, now: View) {
-    const loud = now.lamps.find((l) => (l.kind === 'bell' || l.kind === 'alarm') && l.value === 1), bell = !!loud;
+    if (this.quiet !== now.quiet) {
+      this.quiet = now.quiet;
+      this.fade(this.quiet ? 0.12 : 0.4);
+    }
+    const loud = now.lamps.find((l) => (l.kind === 'bell' || siren(l.kind)) && l.value === 1), bell = !!loud;
     if (bell && !this.bellTimer) {
+      let n = 0;
       const ring = () => {
         // con il gioco in secondo piano il tempo dell'audio è fermo: le note si accumulerebbero
         if (!this.ctx || !this.soundOn || this.ctx.state !== 'running') return;
         const t = this.ctx.currentTime;
-        // la sirena alterna due note, piano
-        if (loud.kind === 'alarm') return this.fx.tone((this.wail = !this.wail) ? 780 : 590, t, 0.38, 0.1, { type: 'triangle' });
+        // la sirena alterna due note, piano; dove l'allarme non smette mai, dopo un po' si sente appena
+        if (siren(loud.kind)) return this.fx.tone((this.wail = !this.wail) ? 780 : 590, t, 0.38, n++ < 9 ? 0.1 : 0.025, { type: 'triangle' });
         for (const [m, v] of [[1, 0.2], [2.76, 0.09], [5.4, 0.04]]) this.fx.tone(1180 * m, t, 0.5, v);
       };
       ring();
@@ -171,11 +206,15 @@ export class Sound {
     if (now.scene === 'bench')
       for (const p of now.parts) {
         const q = prev.parts.find((x) => x.id === p.id);
+        // l'orologio fa tic, e quello che gli va dietro non suona: sarebbe un tintinnio continuo
+        if (p.type === 'OROLOGIO' && q && q.out !== p.out) this.fx.knock(t, p.out ? 2100 : 1700, 0.14, 0.025);
+        if (now.timed) continue;
         if (p.type && p.out === 1 && q && q.out !== 1) this.fx.marimba(NOTE[p.type], t + k++ * 0.06, 0.24);
       }
+    if (this.alone(prev, now, t)) return;
     for (const l of now.lamps) {
       const q = prev.lamps.find((x) => x.id === l.id);
-      if (!q || q.value === l.value || l.kind === 'bell' || l.kind === 'alarm') continue;
+      if (!q || q.value === l.value || l.kind === 'bell' || siren(l.kind)) continue;
       if (l.value === 1) {
         this.fx.marimba(l.id === 'L2' ? 79 : 84, t + 0.1, 0.34);
         this.fx.marimba(l.id === 'L2' ? 86 : 91, t + 0.18, 0.2);

@@ -1,15 +1,17 @@
 // I componenti veri: diodo, LED, transistor, ponticello e pila. Le misure sono quelle delle porte logiche di kit.ts.
 import * as THREE from 'three';
-import { isGate, isTransistor, type Bit, type Piece } from '../game/circuit';
+import { inputsOf, isGate, isMachine, isTransistor, outsOf, type Bit, type Piece } from '../game/circuit';
 import type { View } from '../game/view';
+import { HEIGHT, machineBody } from './boxes';
 import { C, Label, Tweens, ball, box, disc, ease, gateBody, glowTexture, mat, mesh, metal, rod, signal } from './kit';
+import { rowsOf } from './layout';
 
 const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 const BLACK = '#1f1b21';
 /** Altezza della strada e del comando dentro un transistor, dal centro del pezzo. */
 export const ROAD_Y = 0.4;
 
-export type PartState = Pick<View['parts'][number], 'inputs' | 'out' | 'turned' | 'closed' | 'lit'>;
+export type PartState = Pick<View['parts'][number], 'inputs' | 'out' | 'outs' | 'cells' | 'turned' | 'closed' | 'lit'>;
 /** Un pezzo disegnato, con le sue parti che si muovono. */
 export interface Body {
   group: THREE.Group;
@@ -174,6 +176,27 @@ export function transistor(tw: Tweens, pnp: boolean): Body {
   };
 }
 
+/** «Uno più uno» chiuso in una scatola. I puntini accanto alle uscite dicono quanto valgono, come sul dado. */
+function plus(): Body {
+  const group = new THREE.Group(), face = mat('#f7efdc', { rough: 0.45 }), dark = mat(C.ink, { rough: 0.4 }), lit = mat(C.on, { rough: 0.35, glow: 0.5 });
+  const word = new Label(0.86, 0.4, 96).text('PIÙ', '#ffffff');
+  word.position.set(-0.2, 0, 0.62);
+  group.add(box(1.6, 1.46, 0.5, mat('#7c5cc4', { rough: 0.4 }), 0, 0, 0.32, 0.12), box(0.44, 1.18, 0.06, face, 0.52, 0, 0.57, 0.05), word);
+  const pip = (x: number, y: number) => {
+    const d = disc(0.085, 0.05, dark, x, y, 0.615, 20);
+    group.add(d);
+    return d;
+  };
+  const two = [pip(0.42, ROAD_Y), pip(0.63, ROAD_Y)], one = [pip(0.525, -ROAD_Y)];
+  return {
+    group,
+    set(s) {
+      for (const d of two) d.material = s.out ? lit : dark;
+      for (const d of one) d.material = s.outs[1] ? lit : dark;
+    },
+  };
+}
+
 /** Un filo qualunque, al posto del quale si può mettere un pezzo. */
 function jumper(): Body {
   const group = new THREE.Group(), wire = rod(V(-0.78, 0, 0.36), V(0.78, 0, 0.36), 0.1, signal(0));
@@ -185,14 +208,26 @@ function jumper(): Body {
 export function pieceBody(t: Piece, tw: Tweens, color: string = C.coral, bench = true): Body {
   if (isGate(t)) return { group: gateBody(t, bench), set() {} };
   if (isTransistor(t)) return transistor(tw, t === 'PNP');
+  if (t === 'PIU') return plus();
+  if (isMachine(t)) return machineBody(t, tw);
   return t === 'DIODO' ? diode(tw) : t === 'LED' ? led(tw, color) : jumper();
 }
 
-/** I piedini di un pezzo: morsetto, altezza, e fin dove entrano nel corpo. */
-export function legs(t: Piece | null, two: boolean, bridge: boolean): { n: 0 | 1 | 2; y: number; x: number }[] {
-  if (bridge) return [{ n: 0, y: ROAD_Y, x: 0.72 }, { n: 1, y: -ROAD_Y, x: 0.72 }, { n: 2, y: ROAD_Y, x: 0.72 }];
+export interface Leg {
+  out: boolean;
+  /** quale ingresso, o quale uscita, dall'alto in basso */
+  n: number;
+  y: number;
+  /** fin dove entra nel corpo */
+  x: number;
+}
+/** I piedini di un pezzo. */
+export function legs(t: Piece | null, two: boolean, bridge: boolean): Leg[] {
+  const side = (out: boolean, n: number, x = 0.72) => rowsOf(n).map((y, n) => ({ out, n, y, x }));
+  if (isMachine(t)) return [...side(false, inputsOf(t)), ...side(true, outsOf({ id: '', type: t }).length)];
+  if (bridge) return [...side(false, 2), { out: true, n: 0, y: ROAD_Y, x: 0.72 }];
   const x = t === 'OR' ? 0.62 : t && !isGate(t) ? 0.62 : 0.76;
-  return [...(two ? [{ n: 0 as const, y: 0.4, x }, { n: 1 as const, y: -0.4, x }] : [{ n: 0 as const, y: 0, x }]), { n: 2 as const, y: 0, x: isGate(t) || !t ? 0.7 : 0.62 }];
+  return [...side(false, two ? 2 : 1, x), ...side(true, 1, isGate(t) || !t ? 0.7 : 0.62)];
 }
 
 /** La pila, in piedi: la punta è il più. */
@@ -213,6 +248,8 @@ export function battery() {
 /** Il pezzo fermo per le immagini della cassetta: il ponte mostra com'è quando al comando non arriva niente. */
 export function still(t: Piece) {
   const b = pieceBody(t, new Tweens(), '#ff5a4d', false);
-  b.set({ inputs: [0, 0], out: 0, turned: false, closed: (t === 'PNP' ? 1 : 0) as Bit, lit: false }, true);
+  b.set({ inputs: [0, 0, 0, 0], out: 0, outs: isGate(t) ? [0] : outsOf({ id: '', type: t }).map(() => 0 as Bit), cells: t === 'CASSETTI' ? [4, 2, 1, 4, 4, 2, 1, 4] : t === 'MEMORIA' ? [1, 0, 0, 1] : [], turned: false, closed: (t === 'PNP' ? 1 : 0) as Bit, lit: false }, true);
   return b.group;
 }
+/** Quanto rimpicciolire la figura di un pezzo alto perché stia nella stessa cornice degli altri. */
+export const shrink = (t: Piece) => (isMachine(t) && HEIGHT[t] ? 1.5 / HEIGHT[t] : 1);

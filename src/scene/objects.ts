@@ -10,7 +10,8 @@ import { C, Label, ball, box, disc, ease, glowTexture, mat, mesh, metal, type Tw
 
 export interface Thing {
   group: THREE.Group;
-  set(value: Bit | null, levers: Bit[], instant: boolean): void;
+  /** count: le biglie scese, dove si contano. all: tutte le lampade della macchina, per l'oggetto che le raccoglie (vedi `show` in game/levels.ts) */
+  set(value: Bit | null, levers: Bit[], instant: boolean, all?: (Bit | null)[], count?: number): void;
   tick?(dt: number, time: number): void;
 }
 
@@ -290,6 +291,22 @@ export function doll(color: string, hair: string) {
   g.add(cap, dot(0.034, ink, -0.085, 0.79, 0.222), dot(0.034, ink, 0.085, 0.79, 0.222));
   for (const x of [-0.145, 0.145]) g.add(dot(0.035, mat(C.coral), x, 0.725, 0.178));
   return weld(g);
+}
+
+/** Un gatto seduto, alto poco più di 1, con le zampe a y=0. */
+export function kitten() {
+  const fur = mat('#e8923c', { rough: 0.85 }), pale = mat('#fbe3c2', { rough: 0.9 }), ink = mat(C.ink, { rough: 0.3 });
+  const kitty = new THREE.Group(), body = dot(0.33, fur, 0, 0.32, 0);
+  body.scale.set(0.95, 1.12, 0.85);
+  kitty.add(body, dot(0.2, pale, 0, 0.3, 0.16), dot(0.29, fur, 0, 0.84, 0.06), dot(0.11, pale, 0, 0.77, 0.28), dot(0.035, mat(C.pink), 0, 0.82, 0.38), dot(0.04, ink, -0.11, 0.89, 0.31), dot(0.04, ink, 0.11, 0.89, 0.31));
+  for (const s of [-1, 1]) {
+    const ear = mesh(new THREE.ConeGeometry(0.1, 0.2, 10), fur, s * 0.17, 1.11, 0.04);
+    ear.rotation.z = -s * 0.25;
+    kitty.add(ear, dot(0.1, pale, s * 0.14, 0.05, 0.24));
+  }
+  const tail = new THREE.CatmullRomCurve3([[-0.2, 0.12, -0.08], [-0.5, 0.12, 0], [-0.6, 0.36, 0], [-0.5, 0.58, 0]].map(([x, y, z]) => new THREE.Vector3(x, y, z)));
+  kitty.add(mesh(new THREE.TubeGeometry(tail, 24, 0.065, 8), fur), dot(0.065, pale, -0.5, 0.58, 0));
+  return weld(kitty);
 }
 
 const dropGeo = new THREE.SphereGeometry(1, 7, 5); // condivisa: dispose() non tocca le InstancedMesh
@@ -759,19 +776,7 @@ function cat(tw: Tweens): Thing {
   const paw = mat(C.white, { rough: 0.5 });
   flap.add(disc(0.11, 0.03, paw, 0, -0.5, 0.04), ...[-0.15, -0.05, 0.05, 0.15].map((x) => disc(0.045, 0.03, paw, x, -0.32 - Math.abs(x) * 0.5, 0.04, 14)));
   group.add(flap);
-  // il gatto, seduto davanti alla porta
-  const fur = mat('#e8923c', { rough: 0.85 }), pale = mat('#fbe3c2', { rough: 0.9 }), ink = mat(C.ink, { rough: 0.3 });
-  const kitty = new THREE.Group(), body = dot(0.33, fur, 0, 0.32, 0);
-  body.scale.set(0.95, 1.12, 0.85);
-  kitty.add(body, dot(0.2, pale, 0, 0.3, 0.16), dot(0.29, fur, 0, 0.84, 0.06), dot(0.11, pale, 0, 0.77, 0.28), dot(0.035, mat(C.pink), 0, 0.82, 0.38), dot(0.04, ink, -0.11, 0.89, 0.31), dot(0.04, ink, 0.11, 0.89, 0.31));
-  for (const s of [-1, 1]) {
-    const ear = mesh(new THREE.ConeGeometry(0.1, 0.2, 10), fur, s * 0.17, 1.11, 0.04);
-    ear.rotation.z = -s * 0.25;
-    kitty.add(ear, dot(0.1, pale, s * 0.14, 0.05, 0.24));
-  }
-  const tail = new THREE.CatmullRomCurve3([[-0.2, 0.12, -0.08], [-0.5, 0.12, 0], [-0.6, 0.36, 0], [-0.5, 0.58, 0]].map(([x, y, z]) => new THREE.Vector3(x, y, z)));
-  kitty.add(mesh(new THREE.TubeGeometry(tail, 24, 0.065, 8), fur), dot(0.065, pale, -0.5, 0.58, 0));
-  weld(kitty);
+  const kitty = kitten(); // seduto davanti alla porta
   const collar = new THREE.Group(), band = mesh(new THREE.TorusGeometry(0.21, 0.05, 10, 28), mat(C.leverA, { rough: 0.35 }));
   band.rotation.x = Math.PI / 2 - 0.25;
   collar.add(band, dot(0.075, mat('#ffc62e', { rough: 0.25, metal: 0.4 }), 0, -0.09, 0.24));

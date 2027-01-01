@@ -9,6 +9,8 @@ export interface SaveData {
   name: string;
   music: boolean;
   sound: boolean;
+  /** la musica scritta nei cassetti del carillon */
+  tune?: number[];
 }
 
 const KEY = 'officina-delle-invenzioni';
@@ -51,7 +53,8 @@ export function loadSave(): SaveData {
     if (!d || typeof d !== 'object') return base;
     const bench = sound(d.bench) ? d.bench : base.bench;
     const stars = d.stars && typeof d.stars === 'object' ? d.stars : {};
-    return { ...base, ...migrate({ ...d, stars }), bench };
+    const tune = Array.isArray(d.tune) && d.tune.length === 8 && d.tune.every((n: unknown) => Number.isInteger(n) && (n as number) >= 0 && (n as number) < 8) ? d.tune : undefined;
+    return { ...base, ...migrate({ ...d, stars }), bench, tune };
   } catch {
     return base;
   }

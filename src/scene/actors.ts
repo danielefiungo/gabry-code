@@ -1,7 +1,7 @@
 // Gli elementi del banco: leve, pezzi, morsetti, fili, ponti.
 import * as THREE from 'three';
-import type { Bit } from '../game/circuit';
-import type { View } from '../game/view';
+import { LEVERS, type Bit } from '../game/circuit';
+import { LEVER_TINTS, type View } from '../game/view';
 import { ROAD_Y, battery, legs, pieceBody, type Body } from './components';
 import { C, Label, Tweens, ball, box, disc, dispose, ease, mat, mesh, metal, rod, signal } from './kit';
 import type { Layout, XY } from './layout';
@@ -9,7 +9,6 @@ import type { Track } from './route';
 
 const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 export const WIRE_Z = 0.36;
-export const LEVER_COLORS = [C.leverA, C.leverB];
 
 /** Un percorso lungo cui scorrono le perle di corrente. */
 export interface Flow {
@@ -30,8 +29,8 @@ export class Lever {
     this.group.add(box(0.95, 1.6, 0.24, metal('satin'), 0, 0, 0.12, 0.12), box(0.26, 1.05, 0.05, mat('#1a2c2e'), 0, 0, 0.245, 0.02));
     for (const [x, y] of [[-0.34, 0.65], [0.34, 0.65], [-0.34, -0.65], [0.34, -0.65]]) this.group.add(disc(0.065, 0.05, steel, x, y, 0.25, 12));
     this.stick.position.z = 0.16;
-    this.stick.add(rod(V(0, 0, 0), V(0, 0, 0.95), 0.1, steel), ball(0.36, mat(LEVER_COLORS[i], { rough: 0.25 }), 0, 0, 1.02));
-    this.letter = new Label(0.5, 0.5, 112).text('AB'[i]);
+    this.stick.add(rod(V(0, 0, 0), V(0, 0, 0.95), 0.1, steel), ball(0.36, mat(LEVER_TINTS[i], { rough: 0.25 }), 0, 0, 1.02));
+    this.letter = new Label(0.5, 0.5, 112).text(LEVERS[i]);
     this.name.position.set(0, -1.36, 0.05);
     this.group.add(this.stick, this.letter, this.name);
     this.pose(this.angle);
@@ -41,10 +40,10 @@ export class Lever {
     this.stick.rotation.x = -a;
     this.letter.position.set(0, Math.sin(a) * 1.02 - 0.1, 0.16 + Math.cos(a) * 1.02 + 0.38);
   }
-  /** beside: il nome sta di fianco alla leva invece che sotto */
-  set(on: Bit, label: string[], instant: boolean, beside = false) {
-    this.name.text(label.join('\n'));
-    this.name.position.set(beside ? 1.5 : 0, beside ? 0 : -1.36, 0.05);
+  /** beside: il nome sta di fianco alla leva, a questa distanza, invece che sotto */
+  set(on: Bit, label: string[], instant: boolean, beside = 0) {
+    this.name.text((beside < 0 ? [...(label[0] ?? '')] : label).join('\n'));
+    this.name.position.set(beside, beside ? 0 : label.length > 1 ? -1.36 : -1.16, 0.05);
     const from = this.angle, to = on ? 0.85 : -0.85;
     if (Math.abs(from - to) < 0.001) return;
     if (instant) this.pose(to);
@@ -59,6 +58,42 @@ export class Lever {
   /** Dove sta il pomello, nella scena. */
   get knob() {
     return V(this.group.position.x, this.group.position.y + Math.sin(this.angle) * 1.02 * this.group.scale.y, 1.2);
+  }
+}
+
+/** Un pulsante: resta giù finché non lo si lascia. Da fuori si usa come una leva. */
+export class PushButton {
+  group = new THREE.Group();
+  private cap = new THREE.Group();
+  private name = new Label(2.1, 0.9, 46, 600, C.white);
+  private down = 0;
+  constructor(i: number, private tw: Tweens) {
+    const steel = metal('steel');
+    this.group.add(box(1.16, 1.16, 0.24, metal('satin'), 0, 0, 0.12, 0.14), disc(0.49, 0.12, mat('#1a2c2e', { rough: 0.5 }), 0, 0, 0.26, 36));
+    for (const x of [-0.45, 0.45]) for (const y of [-0.45, 0.45]) this.group.add(disc(0.06, 0.05, steel, x, y, 0.25, 12));
+    const letter = new Label(0.5, 0.5, 112).text(LEVERS[i]);
+    letter.position.z = 0.35;
+    this.cap.add(mesh(new THREE.CylinderGeometry(0.36, 0.42, 0.5, 36).rotateX(Math.PI / 2), mat(LEVER_TINTS[i], { rough: 0.25 }), 0, 0, 0.05), letter);
+    this.group.add(this.cap, this.name);
+    this.pose(0);
+  }
+  private pose(k: number) {
+    this.down = k;
+    this.cap.position.z = 0.56 - 0.3 * k;
+  }
+  set(on: Bit, label: string[], instant: boolean, beside = 0) {
+    this.name.text((beside < 0 ? [...(label[0] ?? '')] : label).join('\n'));
+    this.name.position.set(beside, beside ? 0 : label.length > 1 ? -1.16 : -0.94, 0.05);
+    const from = this.down;
+    if (from === on) return;
+    if (instant) this.pose(on);
+    else this.tw.run(0.12, (k) => this.pose(from + (on - from) * k), { key: this, ease: ease.out });
+  }
+  wave(times: number) {
+    if (!this.tw.calm) this.tw.run(0.5 * times, (k) => this.pose(0.8 * Math.abs(Math.sin(k * times * Math.PI))), { key: this, ease: (t) => t });
+  }
+  get knob() {
+    return V(this.group.position.x, this.group.position.y, 1);
   }
 }
 
@@ -125,7 +160,7 @@ export class PartActor {
   group = new THREE.Group();
   private body: THREE.Object3D | null = null;
   private live: Body | null = null;
-  private stubs: { mesh: THREE.Mesh; n: number }[] = [];
+  private stubs: { mesh: THREE.Mesh; out: boolean; n: number }[] = [];
   private halo: THREE.Mesh;
   private kind = '';
   private at: XY = [0, 0];
@@ -144,16 +179,16 @@ export class PartActor {
       const old = this.body;
       this.kind = kind;
       // i LED del citofono hanno il colore della loro leva
-      const colors = l.view.levers.length > 1 ? LEVER_COLORS : LED_COLORS, n = Number(p.id.slice(1)) - 1;
+      const colors = l.view.levers.length > 1 ? LEVER_TINTS : LED_COLORS, n = Number(p.id.slice(1)) - 1;
       this.live = p.type ? pieceBody(p.type, this.tw, colors[n % colors.length]) : null;
       this.body = this.live?.group ?? (p.box ? crate() : slotPlane('?'));
       if (p.type === 'FILO') this.body.add(slotPlane(''));
       const b = this.body;
       this.group.add(b);
       for (const x of this.stubs) this.group.remove(x.mesh);
-      this.stubs = legs(p.type, l.inputs(p) === 2, l.bridge(p)).map(({ n, y, x }) => {
-        const side = n === 2 ? 1 : -1;
-        return { n, mesh: rod(V(side * 1.16, y, WIRE_Z), V(side * x, y, WIRE_Z), 0.075, signal(0)) };
+      this.stubs = legs(p.type, l.inputs(p) === 2, l.bridge(p)).map(({ out, n, y, x }) => {
+        const side = out ? 1 : -1;
+        return { out, n, mesh: rod(V(side * 1.16, y, WIRE_Z), V(side * x, y, WIRE_Z), 0.075, signal(0)) };
       });
       for (const x of this.stubs) this.group.add(x.mesh);
       if (old) {
@@ -169,7 +204,7 @@ export class PartActor {
       }
     }
     this.live?.set(p, instant);
-    for (const x of this.stubs) x.mesh.material = signal(x.n === 2 ? p.out : p.inputs[x.n]);
+    for (const x of this.stubs) x.mesh.material = signal(x.out ? p.outs[x.n] : p.inputs[x.n]);
     this.halo.visible = p.active || p.selected;
     this.halo.material = p.active ? mat('#ffffff', { glow: 0.6 }) : mat(C.on, { glow: 0.5 });
     this.group.scale.setScalar(s);
@@ -222,21 +257,24 @@ export class Flag {
   group = new THREE.Group();
   private body = new THREE.Group();
   private tail: THREE.Mesh;
+  private name = new Label(0.62, 0.62, 118);
   constructor(letter: string, tw: Tweens, instant: boolean) {
     const tip = new THREE.Shape([[-0.36, 0.32], [0.24, 0.32], [0.5, 0], [0.24, -0.32], [-0.36, -0.32]].map(([x, y]) => new THREE.Vector2(x, y)));
-    const cloth = mesh(new THREE.ExtrudeGeometry(tip, { depth: 0.12, bevelSize: 0.04, bevelThickness: 0.03, bevelSegments: 3 }), mat(LEVER_COLORS[letter === 'A' ? 0 : 1], { rough: 0.45 }), 0, 0, -0.03);
-    const name = new Label(0.62, 0.62, 118).text(letter);
-    name.position.set(-0.04, 0, 0.15);
+    const cloth = mesh(new THREE.ExtrudeGeometry(tip, { depth: 0.12, bevelSize: 0.04, bevelThickness: 0.03, bevelSegments: 3 }), mat(LEVER_TINTS[LEVERS.indexOf(letter)], { rough: 0.45 }), 0, 0, -0.03);
+    this.name.text(letter).position.set(-0.04, 0, 0.15);
     this.tail = rod(V(0.4, 0, 0.03), V(0.9, 0, 0.03), 0.1, signal(0));
-    this.body.add(cloth, name, this.tail);
+    this.body.add(cloth, this.name, this.tail);
     this.group.add(this.body);
     // nasce dal morsetto a cui è attaccata
     if (!instant) tw.run(0.35, (k) => {
       this.body.scale.setScalar(Math.max(0.001, k));
-      this.body.position.x = 0.8 * (1 - k);
+      this.body.position.set(0.8 * (1 - k), 0, 0).applyAxisAngle(new THREE.Vector3(0, 0, 1), this.body.rotation.z);
     }, { ease: ease.back });
   }
-  set(at: XY, scale: number, lift: number, v: Bit | null) {
+  /** up: sta sotto il morsetto e guarda in su, dove di fianco non c'è posto */
+  set(at: XY, scale: number, lift: number, v: Bit | null, up = false) {
+    this.body.rotation.z = up ? Math.PI / 2 : 0;
+    this.name.rotation.z = -this.body.rotation.z;
     this.group.position.set(at[0], at[1], lift);
     this.group.scale.set(scale, scale, 1);
     this.tail.material = signal(v);
@@ -512,11 +550,11 @@ class Drawbridge {
     this.group.add(rod(V(-w, -pin, PIVOT), V(-w, pin, PIVOT), 0.055, steel));
     this.blades.position.set(-w, 0, PIVOT);
     for (const r of [-1, 1]) this.blades.add(box(w * 2 + 0.34, 0.145, 0.2, copper, w, r * RAIL, 0, 0.065));
-    this.blades.add(rod(V(w, -RAIL, 0.02), V(w, RAIL, 0.02), 0.07, steel), rod(V(w, 0, 0), V(w, 0, 0.3), 0.08, steel), ball(0.33, mat(LEVER_COLORS[n], { rough: 0.25 }), w, 0, 0.42));
+    this.blades.add(rod(V(w, -RAIL, 0.02), V(w, RAIL, 0.02), 0.07, steel), rod(V(w, 0, 0), V(w, 0, 0.3), 0.08, steel), ball(0.33, mat(LEVER_TINTS[n], { rough: 0.25 }), w, 0, 0.42));
     this.glow = [-1, 1].map((r) => box(w * 2, 0.06, 0.03, mat(C.on, { glow: 0.7 }), w, r * RAIL, 0.105, 0.01));
     for (const g of this.glow) g.castShadow = false;
     this.blades.add(...this.glow);
-    this.letter = new Label(0.48, 0.48, 112).text('AB'[n]);
+    this.letter = new Label(0.48, 0.48, 112).text(LEVERS[n]);
     this.group.add(this.blades, this.letter);
     // la pallina del contrario sta sul filo che entra: lì la manopola non la copre mai
     if (inverted) this.group.add(ball(0.26, mat('#ffffff', { rough: 0.2 }), -w - 0.52, 0, 0.5));
@@ -641,7 +679,7 @@ export class Bridges {
       const lit = [true, a, a && b && !v.hidden, b];
       this.roads.forEach((r, i) => r.set(lit[i]));
       this.bridges[0].set(a, true, instant);
-      return this.piece.set({ turned: p.turned, closed: b ? 1 : 0, inputs: [a ? 1 : 0, b ? 1 : 0], out: a && b ? 1 : 0, lit: a && b }, instant);
+      return this.piece.set({ turned: p.turned, closed: b ? 1 : 0, inputs: [a ? 1 : 0, b ? 1 : 0], out: a && b ? 1 : 0, outs: [a && b ? 1 : 0], cells: [], lit: a && b }, instant);
     }
     const hidden = v.hidden, a = this.closed(levers[0]), b = levers.length > 1 && this.closed(levers[1]);
     const lit = this.gate === 'AND' ? [true, a, a && b] : this.gate === 'OR' || this.gate === 'NAND' ? [true, true, true, a, b, a || b] : [true, a];

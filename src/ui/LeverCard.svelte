@@ -1,8 +1,9 @@
 <script lang="ts">
+  import { LEVERS } from '../game/circuit';
   import { type Card } from '../game/game.svelte';
+  import { LEVER_TINTS } from '../game/view';
   let { card, arrow = false, bridge = false }: { card: Card; arrow?: boolean; bridge?: boolean } = $props();
-  const COLORS = ['#b394ea', '#86d6a0'];
-  const at = (i: number) => (card.levers.length === 1 ? 42 : 22 + i * 40);
+  const n = $derived(card.levers.length), at = (i: number) => (n === 1 ? 42 : n === 2 ? 22 + i * 40 : 13 + i * 27);
 </script>
 
 <!-- le leve viste di fronte, oppure la pallina di un filo; a destra la lampada (o il ponte, se si parla di lui), che risponde quando la prova è fatta -->
@@ -15,8 +16,8 @@
     {#each arrow ? card.levers.slice(0, 1) : card.levers as on, i}
       <rect x={at(i) - 11} y="6" width="22" height="50" rx="7" fill="#c3cfcf" />
       <rect x={at(i) - 3.5} y="14" width="7" height="34" rx="3.5" fill="#1a2c2e" />
-      <circle cx={at(i)} cy={on ? 17 : 45} r="13" fill={COLORS[i]} stroke="#2a1a12" stroke-width="2" />
-      <text x={at(i)} y={on ? 18 : 46} class="s">{'AB'[i]}</text>
+      <circle cx={at(i)} cy={on ? 17 : 45} r="13" fill={LEVER_TINTS[i]} stroke="#2a1a12" stroke-width="2" />
+      <text x={at(i)} y={on ? 18 : 46} class="s">{LEVERS[i]}</text>
     {/each}
     {#if arrow}
       <!-- il diodo, con la freccia nel verso della prova -->
@@ -35,6 +36,8 @@
       <circle cx="-15" r="6" fill="#c3cfcf" stroke-width="2.5" /><circle cx="15" r="6" fill="#c3cfcf" stroke-width="2.5" />
       {#if card.out === null}<text y="-18" class="s" stroke="none">?</text>{/if}
     </g>
+  {:else if card.count !== undefined}
+    <text x="108" y="31" style:font-size="32px">{card.count}</text>
   {:else}
   <g transform="translate(108 28)">
     {#if card.out}<circle r="22" fill="#ffd52e" opacity="0.45" />{/if}

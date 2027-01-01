@@ -1,6 +1,8 @@
 import type { Bit, Gate, Piece } from './circuit';
 import type { ExploreLevel, ObjectKind } from './levels';
 
+/** Viola, verde, arancione e azzurro: ogni leva ha il suo colore, sul banco e sulla carta. */
+export const LEVER_TINTS = ['#b394ea', '#86d6a0', '#f3a35c', '#7fb2f5'];
 /** Il pezzo di confronto, sotto la macchina, e la sua lampada. */
 export const TWIN = 'p0';
 export const TWIN_LAMP = 'LG';
@@ -11,10 +13,25 @@ export interface View {
   key: string;
   scene: 'bridges' | 'bench';
   gate: ExploreLevel['gate'] | null;
-  levers: { on: Bit; label: string[] }[];
+  levers: { on: Bit; label: string[]; /** torna giù quando si lascia */ button: boolean }[];
   lamps: { id: string; kind: ObjectKind; value: Bit | null; label: string; at?: number; size?: number }[];
+  /** l'oggetto che raccoglie tutte le lampade: accanto ai morsetti restano solo delle tesserine */
+  show: ObjectKind | null;
+  /** quello che gli oggetti non leggono da una lampada: le biglie scese, oppure i posti di una memoria */
+  count: number;
+  cells: Bit[] | null;
+  /** il cassetto che sta suonando */
+  step: number | null;
+  /** qui la musica del gioco tace: suona la macchina */
+  quiet: boolean;
+  /** la macchina va avanti da sola, a battiti */
+  timed: boolean;
   parts: {
     id: string; type: Piece | null; box: boolean; x: number; y: number; inputs: (Bit | null)[]; out: Bit | null; active: boolean; selected: boolean;
+    /** tutte le uscite, dall'alto in basso */
+    outs: (Bit | null)[];
+    /** quello che c'è nei posti di una MEMORIA o nei CASSETTI */
+    cells: number[];
     /** freccia al contrario */
     turned: boolean;
     /** ponte del transistor; null = non è un transistor, o non si deve vedere */
@@ -24,6 +41,8 @@ export interface View {
     /** cambia quando il pezzo viene sostituito */
     rev: number;
   }[];
+  /** i posti dei pezzi sul telefono in orizzontale, se sono diversi */
+  low: [number, number][] | null;
   /** back: la corrente percorre il filo al contrario */
   wires: { from: string; to: string; value: Bit | null; back: boolean; travel: boolean; selected: boolean }[];
   probes: { id: string; letter: string; value: Bit | null; on: boolean }[];
