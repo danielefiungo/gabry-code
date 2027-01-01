@@ -3,6 +3,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { ALL_COMPS, ALL_GATES, isElectric, isGate, isOutput, partOf, wireId, type Bit, type Piece } from '../game/circuit';
 import type { Turn } from '../game/game.svelte';
 import { TWIN_LAMP, type View } from '../game/view';
+import { GONE, pace, Watch, type Change } from './rest';
 import type { Track } from './route';
 import { Bead, Bridges, Flag, Lever, PartActor, Pin, Plate, WIRE_Z, WireActor, crate, ping, type Flow } from './actors';
 import { battery, legs, still } from './components';
@@ -113,11 +114,18 @@ export class Stage {
   /** i fori della breadboard: zona di lavoro, plastica chiara, strisce + e − */
   private holes: Record<'work' | 'side' | 'rail', THREE.Material>;
   calm = false;
-  /** la scena è coperta: si ridisegna solo se cambia */
+  /** la scena è coperta: finisce il movimento e poi si ferma */
   paused = false;
+  /** la scena fa da sfondo al titolo */
+  backdrop = false;
   /** secondi passati senza che si muova niente, a parte la corrente */
   private quiet = 0;
-  private skip = false;
+  private watch = new Watch();
+  private seen: Change = 2;
+  /** le ombre disegnate non sono più quelle giuste */
+  private late = true;
+  /** quando qualcuno ha toccato lo schermo l'ultima volta */
+  private touched = performance.now();
 
   constructor(private canvas: HTMLCanvasElement, private ev: StageEvents) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
@@ -183,6 +191,16 @@ export class Stage {
     reflect(this.scene.environment);
     this.stale = true;
   };
+
+  /** Qualcuno ha toccato lo schermo o è tornato: la scena si sveglia. */
+  wake() {
+    this.touched = performance.now();
+    this.stale = true;
+  }
+  /** Non c'è più nessuno davanti. */
+  get asleep() {
+    return performance.now() - this.touched > GONE * 1000;
+  }
 
   destroy() {
     cancelAnimationFrame(this.frame);
@@ -299,6 +317,7 @@ export class Stage {
   private fit(fresh = false) {
     const vw = innerWidth, vh = innerHeight, h = this.hole;
     if (h.w < 40 || h.h < 40) return;
+    this.stale = true;
     const win = `${vw}x${vh}`, resized = win !== this.sized;
     if (resized) {
       this.sized = win;
@@ -1130,10 +1149,10 @@ export class Stage {
 
   private loop = (now: number) => {
     this.frame = requestAnimationFrame(this.loop);
-    // sotto la mappa la scena resta ferma; quando non succede niente da un po' basta un fotogramma su due
-    if (this.paused && !this.stale) return;
-    if (this.quiet > 4 && (this.skip = !this.skip)) return;
-    const dt = Math.min(0.05, (now - this.last) / 1000 || 0);
+    const moving = this.tw.busy || this.cam.busy || !!this.drag || !!this.confetti, live = moving || this.stale;
+    const gap = pace({ moving, backdrop: this.backdrop, covered: this.paused, quiet: this.quiet, alone: (now - this.touched) / 1000, seen: this.seen });
+    if (!this.stale && now - this.last < gap - 4) return; // i fotogrammi non arrivano mai precisi al millisecondo
+    const dt = Math.min(gap ? 0.1 : 0.05, (now - this.last) / 1000 || 0);
     this.last = now;
     this.time += dt;
     this.tw.tick(dt);
@@ -1145,14 +1164,19 @@ export class Stage {
       this.shown.from = '';
       if (this.view) this.drawWires();
     }
-    this.runCurrent();
+    this.runCurrent(live);
     if (this.confetti) this.runConfetti(dt);
+    this.seen = this.watch.look(this.deck, this.bench);
+    this.quiet = live ? 0 : this.quiet + dt;
+    if (live || this.seen === 2) this.late = true;
+    if (!live && !this.seen && !this.late) return; // è tutto come prima
     // le ombre si ridisegnano a ogni fotogramma solo quando si muove qualcosa
-    const moving = this.tw.busy || this.cam.busy || !!this.drag || !!this.confetti;
-    if (this.stale || (moving && this.weak < 2) || ++this.tick % (this.weak ? 8 : 3) === 0) this.renderer.shadowMap.needsUpdate = true;
-    this.quiet = moving || this.stale ? 0 : this.quiet + dt;
+    if (this.late && (this.stale || (moving && this.weak < 2) || ++this.tick % (this.weak ? 8 : 3) === 0)) {
+      this.renderer.shadowMap.needsUpdate = true;
+      this.late = false;
+    }
     this.stale = false;
-    if (this.quiet <= 4) this.adapt(dt); // a riposo i fotogrammi sono la metà apposta: non è lentezza
+    if (!gap) this.adapt(dt); // se i fotogrammi sono pochi apposta, non è lentezza
     this.renderer.render(this.scene, this.camera);
   };
   /** Sui dispositivi lenti riduce un po' alla volta la risoluzione e le ombre. */
@@ -1164,7 +1188,7 @@ export class Stage {
     this.renderer.setPixelRatio(Math.min(this.weak === 1 ? 1.4 : 1, devicePixelRatio));
     this.fit();
   }
-  private runCurrent() {
+  private runCurrent(live: boolean) {
     const flows: Flow[] = [...(this.bridges?.flows() ?? []), ...[...this.wires.values()].filter((w) => w.value === 1 && !w.travelling && w.group.visible)];
     const m = new THREE.Matrix4();
     let i = 0;
@@ -1179,8 +1203,8 @@ export class Stage {
         this.current.setMatrixAt(i++, m.makeTranslation(tmp.x, tmp.y, tmp.z));
       }
     }
+    if (!this.calm || live) this.current.instanceMatrix.needsUpdate = true;
     this.current.count = i;
-    this.current.instanceMatrix.needsUpdate = true;
   }
   private runConfetti(dt: number) {
     const c = this.confetti!, m = new THREE.Matrix4(), q = new THREE.Quaternion();

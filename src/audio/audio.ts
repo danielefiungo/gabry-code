@@ -20,6 +20,8 @@ export class Sound {
   private when = 0;
   private bellTimer = 0;
   private wail = false;
+  private hidden = false;
+  private nap = 0;
   private list = HOME;
   private mood: Mood = 'play';
   musicOn = true;
@@ -28,6 +30,7 @@ export class Sound {
   /** I browser permettono l'audio solo dopo un gesto: va chiamata da un clic. */
   unlock() {
     if (!this.ctx) {
+      if (!this.musicOn && !this.soundOn) return;
       const c = (this.ctx = new AudioContext());
       const master = c.createDynamicsCompressor();
       master.connect(c.destination);
@@ -41,7 +44,6 @@ export class Sound {
       this.music = new Music(c, this.tune);
       this.follow();
     }
-    void this.ctx.resume();
     this.refresh();
   }
   set(music: boolean, sound: boolean) {
@@ -69,9 +71,16 @@ export class Sound {
     g.setTargetAtTime(MUSIC_VOLUME, t + seconds, 0.3);
   }
   pause(hidden: boolean) {
+    this.hidden = hidden;
+    this.power();
+  }
+  /** Il motore audio consuma anche quando tace: se non serve si ferma. */
+  private power() {
+    clearTimeout(this.nap);
     if (!this.ctx) return;
-    if (hidden) void this.ctx.suspend();
-    else void this.ctx.resume();
+    if (this.hidden) void this.ctx.suspend();
+    else if (this.musicOn || this.soundOn) void this.ctx.resume();
+    else this.nap = window.setTimeout(() => void this.ctx?.suspend(), 2000); // prima la musica finisce di sfumare
   }
   private refresh() {
     const c = this.ctx;
@@ -87,6 +96,7 @@ export class Sound {
       clearInterval(this.timer);
       this.timer = 0;
     }
+    this.power();
   }
 
   /** Prepara le note un attimo prima che servano, così il tempo resta preciso. */

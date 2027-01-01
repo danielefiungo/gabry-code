@@ -57,7 +57,7 @@
       console.error(e);
       broken = true;
     }
-    const auto = setInterval(() => game.screen !== 'play' && demo.flip(Math.floor(Math.random() * 2)), 1700);
+    const auto = setInterval(() => game.screen === 'start' && !stage?.asleep && demo.flip(Math.floor(Math.random() * 2)), 1700);
     return () => {
       clearInterval(auto);
       stage?.destroy();
@@ -90,7 +90,9 @@
   $effect(() => sound.moment(game.screen === 'play' ? playlist(game.cur) : null, moodOf(game)));
 
   $effect(() => {
-    if (stage) stage.paused = game.screen === 'map' || game.screen === 'notes';
+    if (!stage) return;
+    stage.paused = game.screen === 'map' || game.screen === 'notes';
+    stage.backdrop = game.screen === 'start';
   });
 
   // il tasto Indietro torna alla schermata di prima, invece di uscire dal gioco
@@ -146,11 +148,12 @@
   function toggle(k: 'music' | 'sound') {
     game.save[k] = !game.save[k];
     game.store();
-    sound.unlock();
     sound.set(game.save.music, game.save.sound);
+    sound.unlock();
   }
 
   function keys(e: KeyboardEvent) {
+    stage?.wake();
     if (game.screen !== 'play' || (e.target as HTMLElement).tagName === 'INPUT') return;
     if (e.repeat) return; // un tasto tenuto premuto vale una volta
     const k = e.key.toLowerCase();
@@ -166,8 +169,8 @@
   }
 </script>
 
-<svelte:window onkeydown={keys} onpopstate={back} onpointerdown={() => sound.unlock()} />
-<svelte:document onvisibilitychange={() => { sound.pause(document.hidden); if (document.hidden) game.stay(); else comeBack(game.screen === 'play'); }} />
+<svelte:window onkeydown={keys} onpopstate={back} onpointerdown={() => { sound.unlock(); stage?.wake(); }} />
+<svelte:document onvisibilitychange={() => { sound.pause(document.hidden); stage?.wake(); if (document.hidden) game.stay(); else comeBack(game.screen === 'play'); }} />
 
 <canvas bind:this={canvas} aria-label="Banco di lavoro. Tasti A e B per muovere le leve."></canvas>
 
