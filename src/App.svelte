@@ -52,7 +52,7 @@
         },
       });
       stage = s;
-      setTimeout(() => (pictures = Stage.pictures())); // servono alla mappa: il titolo non le aspetta
+      setTimeout(() => Stage.pictures((id, src) => (pictures = { ...pictures, [id]: src }))); // servono alla mappa: il titolo non le aspetta
     } catch (e) {
       console.error(e);
       broken = true;

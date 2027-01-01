@@ -219,8 +219,8 @@ export class Stage {
     return out;
   }
 
-  /** Le figure della mappa: di ogni livello, l'oggetto che si fa funzionare. */
-  static pictures(): Record<string, string> {
+  /** Le figure della mappa: di ogni livello, l'oggetto che si fa funzionare. Una alla volta, così intanto il gioco risponde. */
+  static async pictures(ready: (id: string, src: string) => void) {
     const r = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
     r.setSize(200, 200);
     r.toneMapping = THREE.NeutralToneMapping;
@@ -266,7 +266,6 @@ export class Stage {
       ruota: thing('wheel'), fantasma: thing('ghost'), barattoli: thing('cans'), tendone: thing('tent'), cavalli: thing('horses', [0, 0]), drago: thing('dragon', [1, 0]),
       passaggio: thing('crossing', [0]), autolavaggio: thing('carwash', [1, 0]), ascensore: thing('lift'), lavatrice: thing('washer'), bilancia: thing('scales', [1, 0]), razzo: thing('rocket'),
     };
-    const out: Record<string, string> = {};
     for (const [id, make] of Object.entries(what)) {
       const body = make(), size = new THREE.Box3(), off: THREE.Object3D[] = [];
       body.traverse((o) => ((o as THREE.Sprite).isSprite || (o as THREE.Light).isLight) && off.push(o));
@@ -279,13 +278,13 @@ export class Stage {
       cam.lookAt(c);
       s.add(body);
       r.render(s, cam);
-      out[id] = r.domElement.toDataURL('image/png');
+      ready(id, r.domElement.toDataURL('image/png'));
       s.remove(body);
+      await new Promise((next) => setTimeout(next));
     }
     pm.dispose();
     r.dispose();
     r.forceContextLoss();
-    return out;
   }
 
   // ---------- inquadratura ----------
@@ -1153,7 +1152,7 @@ export class Stage {
     if (this.stale || (moving && this.weak < 2) || ++this.tick % (this.weak ? 8 : 3) === 0) this.renderer.shadowMap.needsUpdate = true;
     this.quiet = moving || this.stale ? 0 : this.quiet + dt;
     this.stale = false;
-    this.adapt(dt);
+    if (this.quiet <= 4) this.adapt(dt); // a riposo i fotogrammi sono la metà apposta: non è lentezza
     this.renderer.render(this.scene, this.camera);
   };
   /** Sui dispositivi lenti riduce un po' alla volta la risoluzione e le ombre. */
