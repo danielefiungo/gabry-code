@@ -74,7 +74,8 @@
 </div>
 
 <style>
-  .veil { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; padding: calc(10px + var(--safe-t)) 10px calc(10px + var(--safe-b)); background: #1a0c04b8; }
+  /* la pagina di gioco spegne i tocchi e li riaccende solo per gli elementi suoi: qui vanno riaccesi, se no passano al banco di sotto */
+  .veil { pointer-events: auto; position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; padding: calc(10px + var(--safe-t)) 10px calc(10px + var(--safe-b)); background: #1a0c04b8; }
   .sheet { position: relative; display: flex; flex-direction: column; gap: 14px; width: 100%; max-width: 1000px; max-height: 100%; padding: 18px 22px 20px; background: #fffdf6; border-radius: 6px; box-shadow: 0 1px 0 #d9c8a6, 0 16px 40px #0008; animation: put 0.3s cubic-bezier(0.3, 1.3, 0.5, 1) both; }
   .sheet::before, .sheet::after { content: ''; position: absolute; top: -9px; width: 74px; height: 22px; background: #e8d9b4d9; box-shadow: 0 1px 2px #0003; }
   .sheet::before { left: -14px; transform: rotate(-24deg); }
