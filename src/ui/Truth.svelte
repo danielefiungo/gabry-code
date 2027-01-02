@@ -1,6 +1,6 @@
 <script lang="ts">
   import { ROWS, type Bit } from '../game/circuit';
-  import { upTo, type Table } from '../notes/pages';
+  import { rowOf, upTo, type Table } from '../notes/pages';
   import { arrow } from '../notes/parts';
   import { COLOR, Pad, arc, rect, type P } from '../notes/pencil';
   import { PLANS, answer } from '../notes/plans';
@@ -23,7 +23,7 @@
   const picked = $derived.by(() => {
     if (!moves) return -1;
     const now = moves[moves.length - 1];
-    return rows.findIndex(({ r, path }) => (t.story ? path.join('/') === moves.join('/') : r.every((x, i) => x === now[i])));
+    return t.story ? rowOf(t.story, moves) : rows.findIndex(({ r }) => r.every((x, i) => x === now[i]));
   });
   const xs = $derived(wide.reduce<number[]>((a, b) => [...a, a[a.length - 1] + b * E], [0]));
 

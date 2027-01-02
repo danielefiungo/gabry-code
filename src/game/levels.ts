@@ -15,6 +15,8 @@ export type ObjectKind =
   | 'museum' | 'podiumA' | 'podiumB' | 'photo'
   // il tempo
   | 'car' | 'bedlamp' | 'turnstile' | 'glowdie' | 'marbles'
+  // gli esempi da guardare e poi completare
+  | 'coffer' | 'castle' | 'birthday' | 'bus' | 'sheep' | 'dryer' | 'diary'
   // la macchina che obbedisce
   | 'chest' | 'tagDot' | 'tagBox' | 'tagTri' | 'tagHeart' | 'cottage' | 'roomUp' | 'roomDown' | 'house' | 'musicbox' | 'bellDo' | 'bellRe' | 'bellMi';
 
@@ -28,6 +30,8 @@ export type Question = {
 } & (
   /** una cosa impossibile: dopo qualche mossa di leva (due, se non è detto) si scopre che non si può */
   | { do: 'both'; moves?: number }
+  /** un esempio da far succedere: come devono stare le leve e quello che si vede, una situazione dopo l'altra */
+  | { do: 'watch'; steps: [levers: string, out: number][] }
   /** un pezzo da mettere accanto alla macchina: due lampade gemelle, stesse leve */
   | { do: 'twin'; answer: Gate }
   /** la pallina di un filo da toccare, o il filo che ferma la corrente */
@@ -182,6 +186,8 @@ export interface ExploreLevel extends Base {
   found: string;
   /** la domanda, se non è «quando si accende la lampada?» in tutte le prove; con bridge si chiede del ponte e non della lampada */
   ask?: { text: string; rows?: Bit[][]; bridge?: boolean };
+  /** che cosa guardare quando si riapre la scatola */
+  peek?: string;
   /** il pezzo appena scoperto, messo subito al lavoro */
   use?: Round;
 }
@@ -312,6 +318,40 @@ const MUSIC: Pick<Round, 'levers' | 'beat' | 'leverNames' | 'show' | 'lampName' 
   lamps: (['Do', 'Re', 'Mi'] as const).map((n, i) => ({ id: 'L' + (i + 1), kind: `bell${n}` as const, name: `campana del ${n.toLowerCase()}`, label: '', at: [0.17, 0.46, 0.75][i], size: 1 })),
 };
 
+// ---------- gli esempi ----------
+// Prima di ogni idea difficile c'è una macchina già montata: le domande la fanno funzionare un passo alla volta.
+// Il giro dopo sul banco c'è la stessa macchina (o quasi), con qualche filo in meno: quei fili li mette chi gioca.
+/** Il forziere si apre con un numero solo. */
+const COFFER: Pick<Round, 'levers' | 'wide' | 'leverNames' | 'object' | 'lampName' | 'parts'> = {
+  levers: 3, wide: true, leverNames: [['vale 4'], ['vale 2'], ['vale 1']], object: 'coffer', lampName: 'forziere', parts: [['AND', 0, 0.1], ['NOT', 0, 0.9], ['AND', 1, 0.34]],
+};
+/** Il portone del castello: due guardie e la regina. */
+const CASTLE: Pick<Round, 'levers' | 'wide' | 'leverNames' | 'object' | 'lampName'> = {
+  levers: 3, wide: true, leverNames: [['guardia'], ['guardia'], ['regina']], object: 'castle', lampName: 'portone',
+};
+const older = ([a, b, c]: Bit[]) => 2 * a + b + c;
+/** La torta: A e B dicono gli anni, C ne aggiunge uno. */
+const BIRTHDAY: Pick<Round, 'levers' | 'wide' | 'leverNames' | 'show' | 'lampName' | 'lamps' | 'parts'> = {
+  levers: 3, wide: true, leverNames: [['vale 2'], ['vale 1'], ['+ 1']], show: 'birthday', lampName: 'torta', lamps: NUMBER_LAMPS([4, 2, 1], ROWS[3], older), parts: [['PIU', 0, 0.9], ['PIU', 1, 0.2]],
+};
+/** «Fermata prenotata»: il pulsante accende il cartello, le porte aperte lo spengono. */
+const BUS: Pick<Round, 'levers' | 'buttons' | 'wide' | 'leverNames' | 'object' | 'lampName' | 'parts'> = {
+  levers: 2, buttons: [0], wide: true, leverNames: [['qualcuno', 'prenota'], ['porte', 'aperte']], object: 'bus', lampName: 'cartello', parts: [['OR', 0, 0.2], ['NOT', 0, 0.86], ['AND', 1, 0.5]],
+};
+/** Le pecorelle che saltano lo steccato, contate dalla luna. */
+const SHEEP: Pick<Round, 'levers' | 'buttons' | 'wide' | 'leverNames' | 'show' | 'lampName' | 'lamps' | 'parts'> = {
+  levers: 1, buttons: [0], wide: true, leverNames: [['salta', 'una']], show: 'sheep', lampName: 'luna', lamps: NUMBER_LAMPS([2, 1], [], () => 0).map((o) => ({ ...o, want: undefined })), parts: [['CAMBIA', 0, 0.86], ['CAMBIA', 1, 0.2]],
+};
+const jump = (says: string, n: number, total: number, then?: string): Scene => ({ says, then, levers: [0], taps: [0, n], want: [total >> 1, total & 1] as Bit[] });
+/** L'asciugamani: un colpo lo accende, e dopo quattro battiti di CONTA si spegne da solo. */
+const DRYER: Pick<Round, 'levers' | 'buttons' | 'beat' | 'wide' | 'leverNames' | 'object' | 'lampName' | 'parts'> = {
+  levers: 1, buttons: [0], beat: 330, wide: true, leverNames: [['pulsante']], object: 'dryer', lampName: 'aria', parts: [['RICORDO', 0, 0.12], ['OROLOGIO', 1, 0.2], ['CONTA', 0.5, 0.92]],
+};
+/** Il diario con la chiave: si scrive solo se A è su. */
+const DIARY: Pick<Round, 'levers' | 'buttons' | 'wide' | 'leverNames' | 'object' | 'lampName' | 'parts'> = {
+  levers: 3, buttons: [2], wide: true, leverNames: [['chiave'], ['cuore'], ['scrivi']], object: 'diary', lampName: 'diario', parts: [['AND', 0, 0.8], ['FOTO', 1, 0.36]],
+};
+
 /** Due transistor uno sopra l'altro, e la pila. */
 const twoRoads = (a: Piece, b: Piece): Pick<Round, 'battery' | 'editable' | 'parts' | 'wires'> => ({
   battery: true, editable: true, parts: [[a, 0.5, 0.2], [b, 0.5, 0.86]], wires: [],
@@ -356,11 +396,13 @@ export const LEVELS: Level[] = [
     full: 'Quaderno pieno! Fa sempre il contrario della leva.',
     named: 'Questa scatola si chiama NOT: in inglese vuol dire «non». La pila è rimasta dentro.',
     found: 'Si accende solo così: la pallina bianca vuol dire «al contrario». NOT adesso è tuo!',
+    peek: 'Ecco la pila! Con la leva giù il ponte resta unito, e la sua corrente accende la lampada.',
     use: {
       ...oneSlot(1), title: 'La luce del frigo', star: 3, want: 'NOT',
       intro: 'La luce del frigo deve spegnersi quando la porta è chiusa. Metti il pezzo che serve e prova tutto.',
       leverNames: [['porta', 'chiusa']], object: 'fridge', lampName: 'luce',
       hint: 'Quando la porta è aperta, la leva è giù: 0. E la luce deve essere 1.',
+      done: 'Funziona! Dentro NOT c’è una pila: la porta dà solo l’ordine, la corrente della luce arriva da lì.',
     },
   },
   {
@@ -948,7 +990,7 @@ export const LEVELS: Level[] = [
       {
         ...CAKES, title: 'A colpo d’occhio', star: 1,
         intro: '',
-        trick: 'Trucco scoperto! Con tre leve si fanno tutti i numeri da 0 a 7, e ognuno in un modo solo. I computer scrivono i numeri così.',
+        trick: 'Trucco scoperto! Con tre leve si fanno tutti i numeri da 0 a 7, e ognuno in un modo solo.',
         quiz: [
           {
             do: 'count', count: 6, text: 'La corrente è staccata. Leggi le leve e tocca la prova che accende 6 candeline.', right: 'Giusto! 4 e 2 fanno 6.',
@@ -959,6 +1001,40 @@ export const LEVELS: Level[] = [
             cards: [{ levers: [1, 0, 0] }, { levers: [0, 1, 1] }, { levers: [1, 1, 1] }],
           },
         ],
+      },
+    ],
+  },
+  {
+    id: 'segreto', kind: 'build', title: 'Il numero segreto', starRound: [0, 1], stars: ['Si apre con il 5', 'Un numero nuovo'],
+    rounds: [
+      {
+        ...COFFER, star: 0,
+        intro: '', // gli esempi cominciano subito dalle domande
+        wires: [['A', 'p1:0'], ['C', 'p1:1'], ['B', 'p2:0'], ['p1', 'p3:0'], ['p2', 'p3:1'], ['p3', 'L']],
+        trick: 'Ecco il metodo: le leve che devono stare su vanno dritte in un AND. Quella che deve stare giù passa prima da un NOT.',
+        quiz: [
+          { do: 'watch', steps: [['101', 1]], text: 'Questo forziere si apre con un numero solo: il 5. Fai 5 con le leve.', right: 'Aperto! 4 e 1 fanno 5: A e C sono su, B è giù.' },
+          {
+            do: 'touch', wire: 'p2', levers: [1, 1, 1], text: 'Adesso le leve sono tutte su: fanno 7. Tocca la pallina del filo che tiene chiuso il forziere.',
+            right: 'Sì! B deve stare giù. Se è su, il NOT fa 0 e ferma tutto.', wrong: 'Quel filo è acceso: da lì la corrente passa. Cerca quello spento.',
+          },
+          {
+            do: 'touch', wire: 'p1', levers: [1, 0, 0], text: 'Qui è su solo A, e fa 4. Tocca il filo che tiene chiuso il forziere.',
+            right: 'Sì! Il primo AND vuole A e C, tutte e due su. Manca C.', wrong: 'Quel filo è acceso: B è giù, e al NOT va bene così. Cerca quello spento.',
+          },
+        ],
+      },
+      {
+        ...COFFER, title: 'Un numero nuovo', star: 1, editable: true, want: [0, 0, 0, 1, 0, 0, 0, 0],
+        comic: [
+          ['101', 'Fai 5, il numero di prima', 'Il forziere resta chiuso.'],
+          ['011', 'Fai 3, il numero nuovo', 'Il forziere si apre!'],
+          ['111', 'Fai 7', 'Resta chiuso: è troppo.'],
+        ],
+        intro: 'Il numero è cambiato: adesso il forziere si apre solo con il 3. Metti i tre fili che mancano e prova tutto.',
+        wires: [['p1', 'p3:0'], ['p2', 'p3:1'], ['p3', 'L']],
+        done: 'Aperto! La macchina è la stessa: per cambiare numero basta cambiare i fili delle leve.',
+        hint: 'Quali leve stanno su per fare 3? Quelle vanno nel primo AND. Quella che deve stare giù va nel NOT.',
       },
     ],
   },
@@ -988,6 +1064,37 @@ export const LEVELS: Level[] = [
     ],
   },
   // ---------- La macchina che somma ----------
+  {
+    id: 'castello', kind: 'build', title: 'Il portone del castello', starRound: [0, 1], stars: ['Di giorno', 'Di notte'],
+    rounds: [
+      {
+        ...CASTLE, star: 0,
+        intro: '',
+        parts: [['AND', 0, 0.16], ['OR', 1, 0.6]], wires: [['A', 'p1:0'], ['B', 'p1:1'], ['p1', 'p2:0'], ['C', 'p2:1'], ['p2', 'L']],
+        trick: 'Ecco come si legge una macchina: AND vuol dire «insieme», OR vuol dire «oppure». Le due guardie insieme, oppure la regina.',
+        quiz: [
+          { do: 'watch', steps: [['110', 1]], text: 'Di giorno il portone si apre se le due guardie dicono sì insieme, oppure se arriva la regina. Alza le due guardie.', right: 'Aperto! L’AND le vuole tutte e due, e ci sono.' },
+          { do: 'watch', steps: [['001', 1]], text: 'Adesso abbassa le guardie e fai arrivare la regina.', right: 'Aperto lo stesso! All’OR basta un filo acceso: questo arriva dalla regina.' },
+          {
+            do: 'cut', levers: [1, 1, 0], text: 'Ci sono di nuovo le guardie, senza la regina. Tocca la pallina D e stacca il filo che esce dall’AND.',
+            right: 'Si è chiuso! Le guardie dicono sì, ma all’OR il loro sì non arriva più.',
+          },
+        ],
+      },
+      {
+        ...CASTLE, title: 'Di notte', star: 1, editable: true, want: [0, 0, 0, 1, 0, 1, 0, 1],
+        comic: [
+          ['001', 'Arriva la regina da sola', 'Il portone resta chiuso.'],
+          ['101', 'C’è anche una guardia', 'Il portone si apre!'],
+          ['110', 'Due guardie, senza regina', 'Il portone resta chiuso.'],
+        ],
+        intro: 'Di notte il portone si apre solo per la regina, e solo se con lei c’è almeno una guardia. Metti i tre fili che mancano e prova tutto.',
+        parts: [['OR', 0, 0.16], ['AND', 1, 0.6]], wires: [['A', 'p1:0'], ['p2', 'L']],
+        done: 'Buonanotte, castello! I pezzi sono gli stessi, ma in un altro ordine: e la macchina dice un’altra cosa.',
+        hint: 'Comincia da «almeno una guardia»: quale pezzo lo dice? Poi la sua risposta e la regina ci vogliono insieme.',
+      },
+    ],
+  },
   {
     id: 'giudici', kind: 'build', title: 'I tre giudici', starRound: [0], stars: ['Vince la maggioranza'],
     rounds: [
@@ -1032,6 +1139,34 @@ export const LEVELS: Level[] = [
         parts: [['PIU', 0, 0.1], ['PIU', 0.4, 0.9], ['OR', 1, 0.36]], wires: [['A', 'p1:0'], ['B', 'p1:1']],
         done: 'Tre a bordo, si parte! Due PIÙ e un OR contano fino a tre. Con questa macchina si fanno le somme.',
         hint: 'Il primo PIÙ conta A e B. Il suo filo da un puntino va contato insieme a C: chi può farlo? I fili da due puntini sono due, e non si accendono mai insieme.',
+      },
+    ],
+  },
+  {
+    id: 'compleanno', kind: 'build', title: 'Un anno in più', starRound: [0, 1], stars: ['Il riporto che viaggia', 'Tanti auguri'],
+    rounds: [
+      {
+        ...BIRTHDAY, star: 0, tally: { weights: [4, 2, 1], out: 'accese' },
+        intro: '',
+        wires: [['B', 'p1:0'], ['C', 'p1:1'], ['A', 'p2:0'], ['p1.u', 'L3'], ['p1', 'p2:1'], ['p2.u', 'L2'], ['p2', 'L1']],
+        trick: 'Ecco come si aggiunge uno: si comincia dal posto più piccolo, e quello che non ci sta passa al posto dopo. È il riporto.',
+        quiz: [
+          { do: 'watch', steps: [['011', 2]], text: 'A e B dicono quanti anni ha, C ne aggiunge uno. Aveva 1 anno e oggi è il compleanno: alza B e C.', right: 'Uno più uno fa 2! Il primo PIÙ ha passato il riporto al secondo.' },
+          { do: 'cut', levers: [0, 1, 1], text: 'Il filo D porta il riporto da un PIÙ all’altro. Tocca la sua pallina per staccarlo, e guarda la torta.', right: 'Si è spenta! Senza riporto il 2 va perso.' },
+          { do: 'watch', steps: [['111', 4]], text: 'Il filo è tornato al suo posto. Adesso aveva 3 anni, e ne compie uno in più: alza tutte le leve.', right: 'Tre più uno fa 4! Il riporto è passato due volte, come quando da 99 si arriva a 100.' },
+        ],
+      },
+      {
+        ...BIRTHDAY, title: 'Tanti auguri', star: 1, editable: true, tally: { weights: [4, 2, 1], want: 'anni', out: 'accese' },
+        comic: [
+          ['100', 'Ha 2 anni, e non è il compleanno', 'Le candeline sono 2.'],
+          ['101', 'Aveva 2 anni, e oggi è il compleanno', 'Le candeline sono 3.'],
+          ['111', 'Aveva 3 anni, e oggi è il compleanno', 'Le candeline sono 4.'],
+        ],
+        intro: 'Se C è giù, le candeline sono gli anni di A e B. Se C è su, sono una in più. Metti i fili che mancano e prova tutto.',
+        wires: [['B', 'p1:0'], ['C', 'p1:1'], ['A', 'p2:0']],
+        done: 'Tanti auguri! Hai fatto passare il riporto da un PIÙ all’altro. La calcolatrice fa proprio così.',
+        hint: 'Parti dal primo PIÙ, quello in basso. Se fa 1, si accende la candelina da uno. Se fa 2, quel 2 è il riporto: chi può contarlo insieme ad A?',
       },
     ],
   },
@@ -1142,6 +1277,51 @@ export const LEVELS: Level[] = [
         done: 'Museo al sicuro! La leva A scrive il ricordo e la leva B lo cancella. Anche nei computer ci sono memorie così.',
         hint: 'Il filo che torna indietro serve ancora, ma prima deve passare dall’AND: è lì che il guardiano può fermarlo. L’AND però si ferma con uno 0, e il pulsante premuto dà 1.',
         spin: 'Il NOT serve al pulsante del guardiano: tienilo fuori dal giro.',
+      },
+    ],
+  },
+  {
+    id: 'fermata', kind: 'build', title: 'La prossima fermata', starRound: [0, 1], stars: ['Il giro del ricordo', 'Fermata prenotata'],
+    rounds: [
+      {
+        ...BUS, star: 0, memory: true,
+        intro: '',
+        wires: [['A', 'p1:0'], ['p3', 'p1:1'], ['B', 'p2:0'], ['p1', 'p3:0'], ['p2', 'p3:1'], ['p3', 'L']],
+        trick: 'Ecco il giro del ricordo: l’OR lo comincia, il filo che torna lo tiene acceso, il NOT e l’AND lo cancellano.',
+        quiz: [
+          { do: 'watch', steps: [['10', 1], ['00', 1]], text: 'Su questo autobus qualcuno vuole scendere. Premi il pulsante A e lascialo, poi guarda il cartello.', right: 'Il pulsante è tornato su, ma il cartello resta acceso: la macchina si ricorda.' },
+          {
+            do: 'touch', wire: 'p3', levers: [0, 0], text: 'Nessuno preme più. Tocca la pallina del filo che torna indietro e tiene acceso il cartello.',
+            right: 'Sì! Quello che esce dall’AND rientra nell’OR, e il giro ricomincia.', wrong: 'Quel filo va avanti, verso il cartello. Cerca quello che torna all’OR.',
+          },
+          { do: 'watch', steps: [['01', 0], ['00', 0]], text: 'L’autobus si ferma: apri le porte con B, poi richiudile.', right: 'Con le porte aperte il NOT fa 0, e l’AND si spegne. Il ricordo non c’è più.' },
+        ],
+      },
+      {
+        ...BUS, title: 'Fermata prenotata', star: 1, editable: true, comic: [0],
+        intro: 'Il cartello si accende quando qualcuno preme, e si spegne solo quando si aprono le porte. Metti i tre fili che mancano e prova tutto.',
+        wires: [['A', 'p1:0'], ['B', 'p2:0'], ['p3', 'L']],
+        stories: [
+          {
+            name: 'Qualcuno deve scendere',
+            scenes: [
+              { says: 'Qualcuno preme il pulsante e lo lascia', then: 'Il cartello resta acceso.', levers: [0, 0], taps: [0, 1], held: [1], want: [1] },
+              { says: 'L’autobus si ferma e apre le porte', then: 'Il cartello si spegne.', levers: [0, 1], want: [0] },
+              { says: 'Le porte si chiudono', then: 'Il cartello resta spento.', levers: [0, 0], want: [0] },
+            ],
+          },
+          {
+            name: 'Nessuno deve scendere',
+            scenes: [
+              { says: 'L’autobus apre le porte', levers: [0, 1], want: [0] },
+              { says: 'Le porte si chiudono', levers: [0, 0], want: [0] },
+              { says: 'Adesso qualcuno preme', levers: [0, 0], taps: [0, 1], held: [1], want: [1] },
+            ],
+          },
+        ],
+        done: 'Fermata prenotata! È la stessa macchina del museo: uno scrive il ricordo, l’altro lo cancella.',
+        hint: 'L’OR e il NOT danno le loro risposte all’AND. E quello che esce dall’AND deve tornare all’OR, se no il cartello si dimentica.',
+        spin: 'Il NOT serve alle porte: tienilo fuori dal giro.',
       },
     ],
   },
@@ -1280,7 +1460,34 @@ export const LEVELS: Level[] = [
     ],
   },
   {
-    id: 'tornello', kind: 'build', title: 'Il tornello dello zoo', starRound: [0], stars: ['Sette visitatori'], piece: 'CAMBIA',
+    id: 'pecore', kind: 'build', title: 'Le pecorelle', starRound: [0, 1], stars: ['Un colpo al vicino', 'Conta fino a tre'], piece: 'CAMBIA',
+    rounds: [
+      {
+        ...SHEEP, star: 0, memory: true, tally: { weights: [2, 1], out: 'dice' },
+        intro: '',
+        wires: [['A', 'p1:0'], ['p1', 'p2:0'], ['p1', 'L2'], ['p2', 'L1']],
+        trick: 'Ecco come si conta: il primo CAMBIA cambia a ogni colpo. Il secondo solo quando il primo si spegne, cioè una volta su due.',
+        quiz: [
+          { do: 'watch', steps: [['0', 1]], text: 'CAMBIA è la tua lampada da comodino, chiusa in una scatola. Premi il pulsante: salta una pecora, e la luna la conta.', right: 'Una! Il primo CAMBIA si è acceso, e vale un puntino.' },
+          { do: 'watch', steps: [['0', 2]], text: 'Fai saltare un’altra pecora, e guarda tutti e due i CAMBIA.', right: 'Due! Il primo si è spento, e spegnendosi ha dato un colpo al secondo.' },
+          { do: 'watch', steps: [['0', 3], ['0', 0]], text: 'Falla arrivare a 3. Poi ancora una pecora, e guarda che cosa dice la luna.', right: 'Dopo il 3 torna a 0! Con due CAMBIA i numeri sono quattro: 0, 1, 2 e 3.' },
+        ],
+      },
+      {
+        ...SHEEP, title: 'Conta fino a tre', star: 1, editable: true, tally: { weights: [2, 1], want: 'saltate', out: 'dice' }, comic: [0],
+        intro: 'Si sono staccati dei fili. La luna deve contare le pecore che saltano, fino a 3. Rimettili e prova tutto.',
+        wires: [['A', 'p1:0']],
+        stories: [
+          { name: 'Una alla volta', scenes: [jump('Salta la prima pecora', 1, 1, 'La luna dice 1.'), jump('Salta la seconda', 1, 2, 'La luna dice 2.'), jump('Salta la terza', 1, 3, 'La luna dice 3.')] },
+          { name: 'Tre di fila', scenes: [jump('Saltano tre pecore di fila', 3, 3)] },
+        ],
+        done: 'Buonanotte! Un CAMBIA conta fino a 1, due fino a 3. Chissà dove si arriva con tre.',
+        hint: 'Guarda i puntini vicino alla luna. Quello da uno cambia a ogni pecora. Quello da due cambia quando il primo si spegne: chi gli dà il colpo?',
+      },
+    ],
+  },
+  {
+    id: 'tornello', kind: 'build', title: 'Il tornello dello zoo', starRound: [0], stars: ['Sette visitatori'],
     rounds: [
       {
         levers: 1, buttons: [0], wide: true, editable: true, star: 0, comic: [0],
@@ -1312,6 +1519,40 @@ export const LEVELS: Level[] = [
         parts: [['OROLOGIO', 0, 0.06], ['CONTA', 1, 0.3], ['AND', 0.25, 0.94]], wires: [['A', 'p1:0'], ['p1', 'p2:0'], ['p2', 'L1'], ['p2.d', 'L2'], ['p2.u', 'L3']],
         done: 'Sei facce, da 0 a 5: i computer cominciano a contare da zero. Con la gomma, CONTA ricomincia quando vuoi tu.',
         hint: 'Come si scrive 6 con i fili da quattro, due e un puntino? Quando quei fili sono accesi insieme, qualcuno deve usare la gomma.',
+      },
+    ],
+  },
+  {
+    id: 'asciugamani', kind: 'build', title: 'L’asciugamani', starRound: [0, 1], stars: ['Si spegne da solo', 'Aria calda'],
+    rounds: [
+      {
+        ...DRYER, star: 0, memory: true,
+        intro: '',
+        wires: [['A', 'p1:0'], ['p1', 'p2:0'], ['p1', 'L'], ['p2', 'p3:0'], ['p3', 'p1:1'], ['p3', 'p3:1']],
+        trick: 'Ecco come fa una macchina a fermarsi da sola: RICORDO la tiene accesa, OROLOGIO batte, e CONTA a un certo punto cancella il ricordo.',
+        quiz: [
+          { do: 'watch', steps: [['0', 1], ['0', 0]], text: 'Premi il pulsante e lascialo. Poi non toccare più niente, e guarda.', right: 'Si è acceso con un colpo solo, e si è spento da solo! Dentro qualcuno ha contato.' },
+          {
+            do: 'touch', wire: 'p3', levers: [0], text: 'Per spegnerlo bisogna usare la gomma di RICORDO. Tocca la pallina del filo che ci arriva.',
+            right: 'Sì! Quando CONTA arriva a 4, quel filo cancella il ricordo.', wrong: 'Quel filo serve a far andare avanti la macchina. Cerca quello che arriva alla gomma di RICORDO.',
+          },
+        ],
+      },
+      {
+        ...DRYER, title: 'Aria calda', star: 1, editable: true, comic: [0],
+        intro: 'Un colpo di pulsante deve accendere l’aria, e dopo un po’ deve spegnersi da sola. Metti i tre fili che mancano e prova tutto.',
+        wires: [['A', 'p1:0'], ['p1', 'L'], ['p2', 'p3:0']],
+        stories: [{
+          name: 'Mani bagnate',
+          scenes: [
+            { says: 'Premi il pulsante e lascialo', then: 'L’aria si accende e resta accesa.', levers: [0], taps: [0, 1], held: [1], want: [1] },
+            { says: 'Aspetta un po’', then: 'Si spegne da sola.', levers: [0], want: [0], beats: 18 },
+            { says: 'Premi un’altra volta', then: 'L’aria si accende di nuovo.', levers: [0], taps: [0, 1], held: [1], want: [1] },
+            { says: 'Aspetta ancora', levers: [0], want: [0], beats: 18 },
+          ],
+        }],
+        done: 'Mani asciutte! Accendi, conta, cancella: il distributore di biglie funziona con la stessa idea.',
+        hint: 'OROLOGIO batte solo se riceve 1: chi glielo manda finché l’aria è accesa? Poi guarda CONTA: il filo da quattro puntini deve usare tutte e due le gomme, così la volta dopo si ricomincia da 0.',
       },
     ],
   },
@@ -1357,6 +1598,49 @@ export const LEVELS: Level[] = [
         })),
         done: 'Due leve e quattro cassetti: ogni cassetto ha il suo indirizzo. Con dieci leve potresti sceglierne uno fra mille!',
         hint: 'Il cuore vuole A su e B su. Il triangolo vuole A su e B giù: quando B è giù, quale filo vale 1?',
+      },
+    ],
+  },
+  {
+    id: 'diario', kind: 'build', title: 'Il diario segreto', starRound: [0, 1], stars: ['Serve la chiave', 'Solo per te'],
+    rounds: [
+      {
+        ...DIARY, star: 0, memory: true,
+        intro: '',
+        wires: [['A', 'p1:0'], ['C', 'p1:1'], ['B', 'p2:0'], ['p1', 'p2:1'], ['p2', 'L']],
+        trick: 'Ecco il trucco: un AND davanti allo scatto fa la guardia. Il colpo passa solo se c’è anche la chiave.',
+        quiz: [
+          { do: 'watch', steps: [['011', 0], ['010', 0]], text: 'In questo diario si scrive un cuore. Alza B, che è il cuore, poi premi C e lascialo.', right: 'Non ha scritto niente! Senza chiave il colpo si ferma all’AND.' },
+          { do: 'watch', steps: [['111', 0], ['110', 1]], text: 'Adesso metti la chiave: alza A, e premi ancora C.', right: 'Scritto! Il colpo è arrivato a FOTO, che ha copiato il cuore.' },
+          { do: 'watch', steps: [['000', 1]], text: 'Abbassa il cuore e togli la chiave: guarda se il diario se ne dimentica.', right: 'Il cuore è ancora lì! FOTO ricorda, e senza chiave nessuno lo può cancellare.' },
+        ],
+      },
+      {
+        ...DIARY, title: 'Solo per te', star: 1, editable: true, comic: [0],
+        intro: 'Nel diario si deve poter scrivere solo con la chiave. Metti i tre fili che mancano e prova tutto.',
+        wires: [['B', 'p2:0'], ['p2', 'L']],
+        stories: [
+          {
+            name: 'Un cuore nel diario',
+            scenes: [
+              { says: 'Metti la chiave', levers: [1, 0, 0], want: [0] },
+              { says: 'Alza il cuore', then: 'Il diario è ancora vuoto.', levers: [1, 1, 0], want: [0] },
+              { says: 'Premi C e lascialo', then: 'Nel diario c’è il cuore.', levers: [1, 1, 0], taps: [2, 1], want: [1] },
+              { says: 'Togli la chiave', then: 'Il cuore resta scritto.', levers: [0, 1, 0], want: [1] },
+            ],
+          },
+          {
+            name: 'Qualcuno senza chiave',
+            scenes: [
+              { says: 'Qualcuno alza il cuore', levers: [0, 1, 0], want: [0] },
+              { says: 'Preme C, ma la chiave non c’è', levers: [0, 1, 0], taps: [2, 1], want: [0] },
+              { says: 'Arriva la chiave', levers: [1, 1, 0], want: [0] },
+              { says: 'Adesso preme C', levers: [1, 1, 0], taps: [2, 1], want: [1] },
+            ],
+          },
+        ],
+        done: 'Il tuo segreto è al sicuro! Scrivere solo dove c’è il permesso: le memorie grandi fanno tutte così.',
+        hint: 'Lo scatto di FOTO non deve arrivare dritto dal pulsante: prima passa dall’AND, che controlla la chiave.',
       },
     ],
   },
@@ -1416,7 +1700,7 @@ export const LEVELS: Level[] = [
       },
       {
         ...WINDOWS, title: 'Il disegno di luci', star: 2,
-        trick: 'Hai scritto e riscritto un disegno nella memoria. Le immagini sullo schermo sono fatte così: milioni di finestrelle, ognuna con il suo indirizzo.',
+        trick: 'Hai scritto e riscritto un disegno nella memoria. Le immagini sullo schermo sono fatte così: milioni di finestrelle che si chiamano pixel, ognuna con il suo indirizzo.',
         quiz: [
           { do: 'store', copy: true, cells: [1, 0, 0, 1], text: 'Nel quaderno c’è un disegno da copiare: 1 è luce, 0 è buio. Scrivi il disegno nelle quattro finestre.', right: 'Disegno copiato! Due luci di traverso.' },
           { do: 'store', copy: true, cells: [0, 1, 0, 1], text: 'Il disegno è cambiato. Guarda nel quaderno e riscrivi solo le finestre sbagliate.', right: 'Perfetto! Hai cambiato solo quelle che servivano.' },
@@ -1461,11 +1745,11 @@ export const CHAPTERS = [
   { name: 'Ripara e costruisci', from: 18, to: 22 },
   { name: 'Dentro le scatole', from: 22, to: 25 },
   { name: 'Le grandi macchine', from: 25, to: 31 },
-  { name: 'Numeri di luce', from: 31, to: 33 },
-  { name: 'La macchina che somma', from: 33, to: 37 },
-  { name: 'La macchina che ricorda', from: 37, to: 41 },
-  { name: 'Il tempo', from: 41, to: 46 },
-  { name: 'La macchina che obbedisce', from: 46, to: 49 },
+  { name: 'Numeri di luce', from: 31, to: 34 },
+  { name: 'La macchina che somma', from: 34, to: 40 },
+  { name: 'La macchina che ricorda', from: 40, to: 45 },
+  { name: 'Il tempo', from: 45, to: 52 },
+  { name: 'La macchina che obbedisce', from: 52, to: 56 },
 ];
 
 export interface Trick {

@@ -207,7 +207,7 @@ describe('dentro le scatole', () => {
     wire(g, 'P>p1:0 P>p2:0 A>p1:1 A>p2:1 p1>L1 p2>L2');
     expect(await test(g)).toBe(true);
     expect(g.stars('dispettoso')).toEqual([true, false, true]);
-    expect(ids(g)).toEqual(['next']);
+    expect(ids(g)).toEqual(['prize']); // la pagina «Nei computer veri»
   });
 });
 
@@ -295,8 +295,9 @@ describe('ripara e costruisci', () => {
     g.act('clear');
     build(g, ['OR', 'AND', 'NOT', 'AND'], 'A>p1:0 B>p1:1 A>p2:0 B>p2:1 p2>p3:0 p1>p4:0 p3>p4:1 p4>L1 p2>L2');
     expect(await test(g)).toBe(true);
-    expect(ids(g)).toEqual(['next', 'clear']);
-    g.act('next');
+    expect([ids(g), g.task]).toEqual([['prize', 'clear'], 'Fatto! C’è un premio per te: aprilo.']);
+    g.act('prize');
+    g.goOn();
     expect(g.level.id).toBe('uguali');
   });
 });

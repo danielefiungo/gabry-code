@@ -163,6 +163,8 @@ export class Sound {
       case 'car': if (a !== b) this.fx.knock(t, b ? 1500 : 1050, 0.4, 0.035); return true;
       case 'glowdie': if (a !== b) this.fx.tone(hz(72 + 2 * b), t, 0.07, 0.11, { type: 'triangle' }); return true;
       case 'turnstile': if (a !== b) { this.fx.knock(t, 900, 0.7, 0.06); this.fx.marimba(72 + b, t + 0.08, 0.28); } return true;
+      // una pecora salta, atterra, e la luna conta
+      case 'sheep': if (a !== b) { this.fx.tone(520, t, 0.1, 0.16, { to: 880 }); this.fx.knock(t + 0.34, 420, 0.5, 0.07); this.fx.marimba(72 + 2 * b, t + 0.4, 0.26); } return true;
       case 'marbles': if (now.count > prev.count) { this.fx.knock(t + 0.1, 2300, 0.5, 0.05); this.fx.tone(1480, t + 0.1, 0.09, 0.12, { to: 1100 }); this.fx.knock(t + 0.24, 2600, 0.25, 0.04); } return true;
       case 'photo': if (prev.levers[1]?.on && !now.levers[1]?.on) { this.fx.knock(t, 2400, 0.6, 0.03); this.fx.knock(t + 0.07, 1700, 0.5, 0.04); } return true;
       // ogni volta che si apre un cassetto suonano le campane accese, anche se sono le stesse di prima

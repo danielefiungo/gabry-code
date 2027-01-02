@@ -8,7 +8,7 @@ import { doll, dot, slider, weld, type Make } from './objects';
 const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 
 /** I quattro segni dei cassetti: cerchio, quadrato, triangolo e cuore. */
-function sign(i: number, r: number, m: THREE.Material) {
+export function sign(i: number, r: number, m: THREE.Material) {
   if (i === 0) return disc(r * 0.9, 0.06, m, 0, 0, 0, 34);
   if (i === 1) return box(r * 1.6, r * 1.6, 0.06, m, 0, 0, 0, 0.02);
   const s = new THREE.Shape();

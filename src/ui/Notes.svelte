@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
   import type { Piece } from '../game/circuit';
   import { levelIndex, type Game } from '../game/game.svelte';
@@ -10,12 +10,18 @@
 
   /** con lo schermo largo il quaderno si apre su due pagine */
   const spread = new MediaQuery('(min-width: 1180px)');
-  let at = $state(0);
+  let at = $state(untrack(() => game.noteAt));
   /** per i grandi: tutte le pagine, anche quelle non ancora scoperte. Non si salva: vale finché il quaderno resta aperto */
   let all = $state(false);
   const first = $derived(spread.current ? at - (at % 2) : at), last = $derived(spread.current ? first + 1 : first);
   const has = (l?: Lock) => all || !l || game.hasStar(...l);
   let book: HTMLDivElement;
+  /** nell'indice le pagine nuove restano segnate finché il quaderno è aperto */
+  const fresh = new Set(untrack(() => PAGES.filter(game.isNew)));
+  $effect(() => {
+    const open = [PAGES[first], PAGES[last]];
+    untrack(() => game.markRead(open));
+  });
 
   async function go(i: number) {
     if (i < 0 || i >= PAGES.length) return;
@@ -46,9 +52,10 @@
   </div>
 {/snippet}
 
-<div class="notes">
+<div class={{ notes: true, onward: game.onward }}>
   <header>
-    <button class="ic" onclick={() => (game.screen = 'map')} aria-label="Torna ai livelli"><Icon name="map" /></button>
+    {#if game.onward}<button class="main on" onclick={() => game.goOn()}>{game.onwardLabel}<Icon name="next" /></button>
+    {:else}<button class="ic" onclick={() => (game.screen = 'map')} aria-label="Torna ai livelli"><Icon name="map" /></button>{/if}
     <h1>Appunti</h1>
     <button class="print" onclick={print}><Icon name="print" />Stampa<span>&nbsp;o salva in PDF</span></button>
   </header>
@@ -56,7 +63,7 @@
     <div class="pages">
       {#each PAGES as page, i}
         <div class={{ leaf: true, shown: i === first || i === last, right: i === last && i !== first, skip: !has(page.lock) }}>
-          <Sheet {page} {thumbs} {has} levelOf={(l) => levelIndex(l[0]) + 1} onlevel={(l) => game.start(levelIndex(l[0]))} onpage={go} foot={i ? undefined : grown} />
+          <Sheet {page} {thumbs} {has} isNew={(p) => fresh.has(p)} levelOf={(l) => levelIndex(l[0]) + 1} onlevel={(l) => game.start(levelIndex(l[0]))} onpage={go} foot={i ? undefined : grown} />
         </div>
       {/each}
     </div>
@@ -64,7 +71,7 @@
   <nav aria-label="Pagine">
     <button onclick={() => go(0)} disabled={first === 0}>Indice</button>
     <button class="ic back" onclick={() => go(first - (spread.current ? 2 : 1))} disabled={first === 0} aria-label="Pagina prima"><Icon name="next" /></button>
-    <button class="ic main" onclick={() => go(last + 1)} disabled={last >= PAGES.length - 1} aria-label="Pagina dopo"><Icon name="next" /></button>
+    <button class={{ ic: true, main: !game.onward }} onclick={() => go(last + 1)} disabled={last >= PAGES.length - 1} aria-label="Pagina dopo"><Icon name="next" /></button>
   </nav>
 </div>
 
@@ -72,6 +79,7 @@
   .notes { --fs: 18px; position: fixed; inset: 0; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; background: var(--veil); padding: calc(10px + var(--safe-t)) 0 0; }
   header, nav { display: flex; align-items: center; gap: 10px; width: 100%; max-width: 1300px; margin: 0 auto; padding: 0 max(3vw, 12px) 10px; }
   h1 { color: #fff; font-size: 26px; font-weight: 800; margin-right: auto; }
+  .on { display: flex; align-items: center; gap: 8px; white-space: nowrap; font-weight: 800; }
   .print { display: flex; align-items: center; gap: 8px; }
   .print span { margin-left: -8px; }
   nav { justify-content: flex-end; padding-block: 10px calc(10px + var(--safe-b)); }
@@ -103,6 +111,7 @@
     .notes { --fs: 17.5px; }
     .print span { display: none; }
     h1 { font-size: 22px; }
+    .onward h1 { visibility: hidden; width: 0; }
     .book { padding-inline: 8px; }
   }
   @media (prefers-reduced-motion: reduce) { .leaf.shown { animation: none; } }

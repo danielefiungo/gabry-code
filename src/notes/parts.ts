@@ -165,5 +165,6 @@ export function box(p: Pad, x: number, y: number, t: Machine) {
   p.mask(o).fill(o, tint, { o: 0.5 }).poly(o);
   ins.forEach((m, k) => m?.(p, x - w + 12, y + row(ins.length, k)));
   outs.forEach((m, k) => m?.(p, x + w - 10, y + row(outs.length, k)));
-  p.text(name, x + (left && !right ? 8 : right && !left ? -6 : 0), y + 5, { s: 14, c: COLOR.pencil });
+  // tra due file di segni il nome è stretto
+  p.text(name, x + (left ? (right ? 2.5 : 8.5) : right ? -6 : 0), y + 5.5, { s: name.length < 5 ? 18 : left ? (right ? 14.5 : 15.5) : 16, c: COLOR.pencil });
 }

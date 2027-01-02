@@ -12,6 +12,7 @@
   import MiniTable from './MiniTable.svelte';
   import Notebook from './Notebook.svelte';
   import Melody from './Melody.svelte';
+  import Prize from './Prize.svelte';
   import Prove from './Prove.svelte';
   import Star from './Star.svelte';
   import Stories from './Stories.svelte';
@@ -98,7 +99,7 @@
   function act(id: string) {
     // il tocco era per le prove appena finite: finché i tocchi continuano, si aspetta
     const now = performance.now();
-    if (id === 'next' && now - won < 900) return void (won = Math.max(won, now - 400));
+    if ((id === 'next' || id === 'prize') && now - won < 900) return void (won = Math.max(won, now - 400));
     if (id === 'tables' && folded) {
       game.page = 'pezzi';
       opened = true;
@@ -161,8 +162,8 @@
   });
   /** la mossa è già scritta sulla scheda, e il pulsante è quello giallo: il foglietto non la ripete */
   const told = $derived(said?.tone !== 'bad' && game.turn?.kind === 'action');
-  const ICONS: Record<string, 'power' | 'bulb' | 'table' | 'again' | 'box' | 'next' | 'check'> = {
-    test: 'power', hint: 'bulb', tables: 'table', restart: 'again', first: 'again', clear: 'again', ask: 'again', 'mystery-again': 'again', 'slow-restart': 'again', inside: 'box', pack: 'box', 'slow-end': 'check',
+  const ICONS: Record<string, 'power' | 'bulb' | 'table' | 'again' | 'box' | 'next' | 'check' | 'book'> = {
+    test: 'power', hint: 'bulb', tables: 'table', restart: 'again', first: 'again', clear: 'again', ask: 'again', 'mystery-again': 'again', 'slow-restart': 'again', inside: 'box', pack: 'box', notes: 'book', 'slow-end': 'check',
   };
   const bench = $derived(game.view.key + '/' + game.round);
   $effect(() => {
@@ -229,6 +230,7 @@
   {#if lying.current}{@render peek()}{/if}
 
   {#if game.comic}{#key bench}<Comic {game} {onpanels} />{/key}{/if}
+  {#if game.prize && game.gift}<Prize {game} page={game.gift} />{/if}
   <div class="hole" bind:this={hole}></div>
   <div class="air" bind:this={air}>
     {#if cues.stars.length}
@@ -282,7 +284,7 @@
     <!-- i pulsanti stanno sempre qui: quello giallo porta avanti, gli altri aiutano -->
     <div class="actions">
       {#each game.actions as a (a.id)}
-        <button data-act={a.id} class={{ main: a.main, wait: a.wait }} style:--wait="{a.wait}ms" disabled={game.busy && a.id !== 'test'} onclick={() => act(a.id)}>{#if a.main && a.id !== 'test'}<span>{a.label}</span><Icon name="next" />{:else}<Icon name={ICONS[a.id] ?? 'next'} /><span>{a.id === 'tables' && phone ? 'Tabelle' : a.label}</span>{/if}</button>
+        <button data-act={a.id} class={{ main: a.main, wait: a.wait }} style:--wait="{a.wait}ms" disabled={game.busy && a.id !== 'test'} onclick={() => act(a.id)}>{#if a.main && a.id !== 'test'}<span>{a.label}</span><Icon name={a.id === 'prize' ? 'book' : 'next'} />{:else}<Icon name={ICONS[a.id] ?? 'next'} /><span>{a.id === 'tables' && phone ? 'Tabelle' : a.label}</span>{/if}</button>
       {/each}
       {#if game.canSlow || (game.stepped && game.busy && !game.twin)}<button disabled={!game.canSlow} onclick={() => game.act('slow')}><Icon name="step" /><span>Passo passo</span></button>{/if}
       {#if game.loose || game.def?.editable}<button disabled={!game.canUndo || game.busy || !!game.slow || !game.editable} onclick={() => game.undo()}><Icon name="undo" /><span>Annulla</span></button>{/if}

@@ -160,7 +160,7 @@
     if (game.screen !== 'play' || (e.target as HTMLElement).tagName === 'INPUT') return;
     if (e.repeat) return; // un tasto tenuto premuto vale una volta
     const k = e.key.toLowerCase();
-    if (game.comic) return void (k === 'escape' && (game.comic = false)); // sotto il fumetto il banco sta fermo
+    if (game.comic || game.prize) return void (k === 'escape' && (game.comic = game.prize = false)); // sotto il fumetto, o il premio, il banco sta fermo
     if ((e.ctrlKey || e.metaKey) && k === 'z') {
       e.preventDefault();
       game.undo();

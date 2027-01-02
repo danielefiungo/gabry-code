@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { GATES, type Bit, type Gate } from '../src/game/circuit';
+import { GATES, ROWS, simulate, type Bit, type Circuit, type Gate, type Piece } from '../src/game/circuit';
 import { LEVELS, levelIndex } from '../src/game/game.svelte';
 import { CHAPTERS } from '../src/game/levels';
 import { PAGES, RECAP, opening, upTo, type Lock } from '../src/notes/pages';
 import { PLANS, answer, rows, sketch, type Plan } from '../src/notes/plans';
-import { SKETCHES, clock, counted } from '../src/notes/sketches';
+import { BOOLE, SKETCHES, air, cards, clock, counted, split } from '../src/notes/sketches';
 
 const plans = Object.entries(PLANS) as [keyof typeof PLANS, Plan][];
 const column = (id: keyof typeof PLANS, k = 0) => rows(PLANS[id]).map((r) => answer(PLANS[id], r)[k]);
@@ -46,7 +46,7 @@ describe('le macchine dei capitoli nuovi', () => {
   });
   it('le storie finiscono come nei livelli', () => {
     const told = Object.fromEntries(PAGES.flatMap((p) => p.blocks.flatMap((b) => (b.table?.story ? [[p.id, b.table.story.map((_, i) => after(b.table!.cols[0][1], upTo(b.table!.story!, i)).join(''))]] : []))));
-    expect(told).toEqual({ ricordo: ['1', '1', '0', '0'], FOTO: ['0', '1', '1', '0'], MEMORIA: ['10', '10', '11', '01'] });
+    expect(told).toEqual({ ricordo: ['1', '1', '0', '0'], fermata: ['1', '0', '0', '1'], FOTO: ['0', '1', '1', '0'], pecore: ['01', '10', '11', '00'], MEMORIA: ['10', '10', '11', '01'], diario: ['0', '0', '1', '1'] });
   });
   it('la scatola e la macchina che c’è dentro fanno la stessa cosa', () => {
     const story = (id: string) => PAGES.find((p) => p.id === id)!.blocks.find((b) => b.table?.story)!.table!.story!;
@@ -68,6 +68,93 @@ describe('le macchine dei capitoli nuovi', () => {
     const [, one, two, four] = counted();
     // dopo ogni colpo, cioè negli istanti in cui il pulsante è stato lasciato
     expect([0, 1, 2, 3, 4, 5, 6, 7].map((n) => value([four[2 * n + 1], two[2 * n + 1], one[2 * n + 1]]))).toEqual([1, 2, 3, 4, 5, 6, 7, 0]);
+  });
+});
+
+describe('le pagine di tecniche', () => {
+  it('il metodo della tabella: ogni AND riconosce una riga sola, e insieme fanno la luce delle scale', () => {
+    expect([0, 1, 2].map((k) => column('metodo', k))).toEqual([[0, 0, 1, 0], [0, 1, 0, 0], column('scale', 2)]);
+    expect(rows(PLANS.unaRiga).filter((r) => answer(PLANS.unaRiga, r)[0]).map(String)).toEqual(['1,0,1']);
+  });
+  it('nelle regole di Boole le due macchine vanno sempre d’accordo', () => {
+    for (const id of ['doppioNot', 'nonTutte', 'raccogli'] as const) expect(column(id, 0), id).toEqual(column(id, 1));
+    expect([new Set(column('doppioNot')).size, new Set(column('nonTutte')).size, new Set(column('raccogli')).size]).toEqual([2, 2, 2]);
+    const term = (t: string, a: Bit): Bit => (t === 'A' ? a : t === 'NOT A' ? GATES.NOT.f(a, 0) : (Number(t) as Bit));
+    for (const [left, right] of BOOLE) for (const a of [0, 1] as Bit[]) {
+      const [, x, gate, y] = left.match(/^(A) (AND|OR) (.+)$/)!;
+      expect(GATES[gate as Gate].f(term(x, a), term(y, a)), `${left} con A = ${a}`).toBe(term(right, a));
+    }
+  });
+  it('dal numero alle cifre, e le carte che indovinano', () => {
+    for (let n = 0; n < 16; n++) {
+      const { steps } = split(n);
+      expect([value(steps.map((s) => s.digit as Bit)), steps.at(-1)!.left]).toEqual([n, 0]);
+      expect(cards().filter((c) => c.includes(n)).reduce((sum, c) => sum + c[0], 0)).toBe(n);
+    }
+  });
+  it('le macchine furbe', () => {
+    expect(column('bilancia')).toEqual(column('scale', 2));
+    for (const r of rows(PLANS.giudici)) expect(answer(PLANS.giudici, r)[0], String(r)).toBe(r.filter(Boolean).length > 1 ? 1 : 0);
+    const race = (...m: string[]) => after('primo', ['00', ...m].map((x) => [...x].map(Number) as Bit[])).join('');
+    expect([race('10', '11'), race('01', '11'), race('10', '11', '01'), race('10', '11', '01', '11'), race('10', '00')]).toEqual(['10', '01', '01', '01', '00']);
+  });
+});
+
+describe('gli esempi, un passo alla volta', () => {
+  const page = (id: string) => PAGES.find((p) => p.id === id)!;
+  const open = (id: keyof typeof PLANS, k = 0) => rows(PLANS[id]).filter((r) => answer(PLANS[id], r)[k]).map((r) => r.join(''));
+  it('le macchine fanno quello che dicono le frasi', () => {
+    expect([open('cinque'), open('tre3')]).toEqual([['101'], ['011']]);
+    for (const r of rows(PLANS.giorno)) {
+      const [a, b, queen] = r;
+      expect([answer(PLANS.giorno, r)[0], answer(PLANS.notte, r)[0]], String(r)).toEqual([(a && b) || queen ? 1 : 0, queen && (a || b) ? 1 : 0]);
+      // qui le leve dicono gli anni, e uno in più
+      const [carry, ...lamps] = answer(PLANS.piuUno, r);
+      expect([value(lamps), carry]).toEqual([2 * a + b + queen, b && queen ? 1 : 0]);
+    }
+    expect(column('notFuori')).toEqual(column('notPonti'));
+  });
+  it('sono le stesse macchine dei livelli', () => {
+    const same = (id: string, plan: keyof typeof PLANS, stories: string[][]) => {
+      const l = LEVELS[levelIndex(id)], d = l.kind === 'build' ? l.rounds[0] : undefined;
+      const circuit: Circuit = { parts: d!.parts!.map(([type, x, y], i) => ({ id: `p${i + 1}`, type: type as Piece, x, y })), wires: d!.wires!.map(([from, to]) => ({ from, to })) };
+      const lamps = circuit.wires.filter((w) => w.to[0] === 'L').map((w) => w.to).sort();
+      for (const moves of stories.map((s) => s.map((x) => [...x].map(Number) as Bit[]))) {
+        let run = simulate(circuit, moves[0].map(() => 0 as Bit));
+        for (const m of moves) run = simulate(circuit, m, run.state);
+        const now = after(plan, [moves[0].map(() => 0 as Bit), ...moves]).slice(-lamps.length);
+        expect(now, `${id} ${moves.join(' ')}`).toEqual(lamps.map((t) => run.values[t]));
+      }
+    };
+    const all = ROWS[3].map((r) => [r.join('')]);
+    same('segreto', 'cinque', all);
+    same('castello', 'giorno', all);
+    same('compleanno', 'piuUno', all);
+    same('fermata', 'fermata', [['10'], ['10', '00'], ['10', '00', '01'], ['10', '00', '01', '00'], ['01', '11', '10']]);
+    same('pecore', 'pecore', [1, 2, 3, 4, 5].map((n) => Array.from({ length: n }, () => ['1', '0']).flat()));
+    same('diario', 'diario', [['010', '011', '010'], ['110', '111', '110'], ['110', '111', '110', '000'], ['100', '101', '100'], ['110', '111', '110', '100', '101', '100']]);
+  });
+  it('l’asciugamani si spegne al quarto battito', () => {
+    const [button, on, beat] = air().map((r) => r.join(''));
+    expect([button, on, beat]).toEqual(['0100000000000', '0111111110000', '0010101010000']);
+  });
+  it('ogni pagina che rilegge un livello ha la macchina, i passi e una curiosità', () => {
+    const lessons = PAGES.filter((p) => p.invite);
+    expect(lessons.map((p) => [p.id, p.lock!.join(' ')])).toEqual([
+      ['corrente', 'not 3'], ['segreto', 'segreto 1'], ['compleanno', 'compleanno 1'], ['castello', 'castello 1'], ['fermata', 'fermata 1'], ['pecore', 'pecore 1'], ['asciugamani', 'asciugamani 1'], ['diario', 'diario 1'],
+    ]);
+    for (const p of lessons) {
+      expect(p.prize, p.id).toBeUndefined();
+      expect(p.blocks.filter((b) => b.curio).length, p.id).toBe(1);
+      const steps = p.blocks.flatMap((b) => b.steps ?? []);
+      expect(steps.length, p.id).toBeGreaterThan(3);
+      for (const s of steps) expect(s, p.id).toMatch(/[.!]$/);
+      expect(p.blocks.some((b) => b.plan || b.sketch), p.id).toBe(true);
+    }
+  });
+  it('la domanda sulla pila sta di fronte al NOT', () => {
+    expect(PAGES.indexOf(page('NOT')) % 2).toBe(0);
+    expect(PAGES.indexOf(page('corrente'))).toBe(PAGES.indexOf(page('NOT')) + 1);
   });
 });
 

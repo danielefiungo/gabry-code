@@ -11,6 +11,8 @@ export interface SaveData {
   sound: boolean;
   /** la musica scritta nei cassetti del carillon */
   tune?: number[];
+  /** le pagine degli Appunti già aperte, tra quelle che arrivano con un premio */
+  read?: string[];
 }
 
 const KEY = 'officina-delle-invenzioni';
@@ -54,7 +56,8 @@ export function loadSave(): SaveData {
     const bench = sound(d.bench) ? d.bench : base.bench;
     const stars = d.stars && typeof d.stars === 'object' ? d.stars : {};
     const tune = Array.isArray(d.tune) && d.tune.length === 8 && d.tune.every((n: unknown) => Number.isInteger(n) && (n as number) >= 0 && (n as number) < 8) ? d.tune : undefined;
-    return { ...base, ...migrate({ ...d, stars }), bench, tune };
+    const read = Array.isArray(d.read) ? d.read.filter((x: unknown) => typeof x === 'string') : undefined;
+    return { ...base, ...migrate({ ...d, stars }), bench, tune, read };
   } catch {
     return base;
   }

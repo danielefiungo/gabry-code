@@ -235,7 +235,7 @@ describe('le storie', () => {
         }
       }
     }
-    expect(n).toBe(61);
+    expect(n).toBe(83);
   });
   it('un circuito sbagliato non passa mai: con tre pezzi si provano tutti i collegamenti', () => {
     const l = LEVELS[levelIndex('museo')];
@@ -262,7 +262,7 @@ describe('le storie', () => {
 
 it('il capitolo nuovo, e sul telefono i pezzi non si coprono', () => {
   const c = CHAPTERS.find((c) => c.name === 'La macchina che ricorda')!;
-  expect([c.name, LEVELS.slice(c.from, c.to).map((l) => l.id)]).toEqual(['La macchina che ricorda', ['indietro', 'museo', 'primo', 'foto']]);
+  expect([c.name, LEVELS.slice(c.from, c.to).map((l) => l.id)]).toEqual(['La macchina che ricorda', ['indietro', 'museo', 'fermata', 'primo', 'foto']]);
   const g = start('museo'), l = new Layout();
   wire(g, MUSEUM);
   l.view = g.view;

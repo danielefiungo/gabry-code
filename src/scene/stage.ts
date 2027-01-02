@@ -359,10 +359,10 @@ export class Stage {
       led: thing('tree'), transistor: thing('fan'), dentro: () => still('NPN'), dispettoso: thing('lamppost'),
       ruota: thing('wheel'), fantasma: thing('ghost'), barattoli: thing('cans'), tendone: thing('tent'), cavalli: thing('horses', [0, 0]), drago: thing('dragon', [1, 0]),
       passaggio: thing('crossing', [0]), autolavaggio: thing('carwash', [1, 0]), ascensore: thing('lift'), lavatrice: thing('washer'), bilancia: thing('scales', [1, 0]), razzo: thing('rocket'),
-      torta: thing('cake4'), dado: thing('die', [], [1, 1, 0, 1]), giudici: thing('talent', [1, 1, 0]), gommone: thing('dinghy', [1, 1, 1], [1, 1]), calcolatrice: thing('calculator', [1, 0, 0, 1], [0, 1, 1]), matta: thing('calculator', [0, 1, 0, 1], [1, 0, 1]),
-      indietro: thing('museum', [1]), museo: thing('museum', [0, 1]), primo: thing('podiumA', [1, 0]),
-      foto: thing('photo', [1]), freccia: thing('car', [1]), comodino: thing('bedlamp', [0]), tornello: thing('turnstile', [], [0, 1, 1]), dadoluce: thing('glowdie', [], [1, 0, 1]), biglie: thing('marbles', [0], [], 3),
-      cassetti: thing('chest', [], [0, 0, 0, 1]), finestre: thing('house', [1, 1], [1, 0, 0, 1]), carillon: thing('musicbox', [], [0, 1, 0]),
+      torta: thing('cake4'), segreto: thing('coffer', [1, 0, 1]), dado: thing('die', [], [1, 1, 0, 1]), castello: thing('castle', [1, 1, 1]), giudici: thing('talent', [1, 1, 0]), gommone: thing('dinghy', [1, 1, 1], [1, 1]), compleanno: thing('birthday', [0, 1, 1], [0, 1, 0]), calcolatrice: thing('calculator', [1, 0, 0, 1], [0, 1, 1]), matta: thing('calculator', [0, 1, 0, 1], [1, 0, 1]),
+      indietro: thing('museum', [1]), museo: thing('museum', [0, 1]), fermata: thing('bus', [1, 0]), primo: thing('podiumA', [1, 0]),
+      foto: thing('photo', [1]), freccia: thing('car', [1]), comodino: thing('bedlamp', [0]), pecore: thing('sheep', [], [1, 1]), tornello: thing('turnstile', [], [0, 1, 1]), dadoluce: thing('glowdie', [], [1, 0, 1]), asciugamani: thing('dryer', [0]), biglie: thing('marbles', [0], [], 3),
+      cassetti: thing('chest', [], [0, 0, 0, 1]), diario: thing('diary', [1, 1, 0]), finestre: thing('house', [1, 1], [1, 0, 0, 1]), carillon: thing('musicbox', [], [0, 1, 0]),
     };
     for (const [id, make] of Object.entries(what)) {
       const [src] = shoot([make()]);

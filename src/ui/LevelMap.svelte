@@ -2,6 +2,7 @@
   import { nameOf, type Piece } from '../game/circuit';
   import { LEVELS, type Game } from '../game/game.svelte';
   import { CHAPTERS, type Level } from '../game/levels';
+  import { PAGES } from '../notes/pages';
   import Icon from './Icon.svelte';
   import Star from './Star.svelte';
   let { game, thumbs, pictures, controls }: { game: Game; thumbs: Record<Piece, string>; pictures: Record<string, string>; controls: import('svelte').Snippet } = $props();
@@ -17,6 +18,8 @@
     el.focus({ preventScroll: true });
     el.scrollIntoView({ block: 'center' });
   };
+  /** le pagine arrivate con un premio e mai aperte */
+  const fresh = $derived(PAGES.filter(game.isNew));
   const all = LEVELS.reduce((n, l) => n + l.stars.length, 0);
 </script>
 
@@ -46,7 +49,7 @@
   </div>
 </div>
 <!-- sempre in vista: la mappa si apre già scesa fino al livello da fare -->
-<button class="notes" onclick={() => (game.screen = 'notes')}><Icon name="book" />Appunti</button>
+<button class="notes" onclick={() => game.openNotes(Math.max(0, PAGES.indexOf(fresh[0])))}><Icon name="book" />Appunti{#if fresh.length}<em>{fresh.length > 1 ? 'pagine nuove!' : 'nuova pagina!'}</em>{/if}</button>
 
 <style>
   .map { position: fixed; inset: 0; overflow-y: auto; background: var(--veil); color: #fff; padding: calc(18px + var(--safe-t)) max(4vw, 16px) calc(84px + var(--safe-b)); }
@@ -55,6 +58,7 @@
   .tot { display: flex; align-items: center; gap: 6px; background: var(--paper); color: var(--ink); border-radius: 22px; padding: 6px 16px 6px 10px; font-weight: 600; }
   .controls { display: flex; gap: 8px; margin-left: auto; }
   .notes { position: fixed; right: max(4vw, 16px); bottom: calc(16px + var(--safe-b)); display: flex; align-items: center; gap: 8px; box-shadow: 0 4px 0 var(--edge), 0 6px 18px 4px #0009; }
+  .notes em { position: absolute; right: -6px; top: -15px; padding: 2px 9px 3px; font: 600 14px/1.25 Lexend, sans-serif; white-space: nowrap; color: #fff; background: #bb3b19; border-radius: 11px; box-shadow: 0 2px 5px #0007; rotate: 3deg; }
   .list { max-width: 1180px; margin: 0 auto; display: grid; grid-template-columns: 1fr 1fr; gap: 12px 16px; }
   section { grid-column: 1 / -1; }
   .half { grid-column: auto; }

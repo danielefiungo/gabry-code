@@ -377,11 +377,11 @@ describe('il carillon', () => {
   });
 });
 
-it('tre capitoli in fondo, quarantanove livelli e centouno stelle', () => {
+it('tre capitoli in fondo, cinquantasei livelli e centoquindici stelle', () => {
   expect(CHAPTERS.slice(-3).map((c) => [c.name, LEVELS.slice(c.from, c.to).map((l) => l.id)])).toEqual([
-    ['La macchina che ricorda', ['indietro', 'museo', 'primo', 'foto']],
-    ['Il tempo', ['freccia', 'comodino', 'tornello', 'dadoluce', 'biglie']],
-    ['La macchina che obbedisce', ['cassetti', 'finestre', 'carillon']],
+    ['La macchina che ricorda', ['indietro', 'museo', 'fermata', 'primo', 'foto']],
+    ['Il tempo', ['freccia', 'comodino', 'pecore', 'tornello', 'dadoluce', 'asciugamani', 'biglie']],
+    ['La macchina che obbedisce', ['cassetti', 'diario', 'finestre', 'carillon']],
   ]);
-  expect([LEVELS.length, CHAPTERS.at(-1)!.to, LEVELS.reduce((n, l) => n + l.stars.length, 0)]).toEqual([49, 49, 101]);
+  expect([LEVELS.length, CHAPTERS.at(-1)!.to, LEVELS.reduce((n, l) => n + l.stars.length, 0)]).toEqual([56, 56, 115]);
 });
