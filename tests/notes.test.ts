@@ -163,14 +163,13 @@ describe('i disegni', () => {
     const all = [...plans.flatMap(([id, p]) => rows(p).map((r) => [id, sketch(p, r)] as const)), ...Object.entries(SKETCHES).map(([id, f]) => [id, f()] as const)];
     for (const [id, d] of all) {
       expect(d.ink.length, id).toBeGreaterThan(4);
-      for (const i of d.ink) {
+      // un confronto solo per disegno: i numeri sono decine di migliaia, e un expect per ognuno è troppo lento
+      const wrong = d.ink.flatMap((i): (string | number)[] => {
         const nums = 'd' in i ? (i.d.match(/-?\d+(\.\d+)?/g) ?? []).map(Number) : [i.x, i.y];
-        if ('d' in i) expect(i.d, id).not.toMatch(/NaN|Infinity/);
-        nums.forEach((v, k) => {
-          expect(v, id).toBeGreaterThan(-8);
-          expect(v, id).toBeLessThan((k % 2 ? d.h : d.w) + 8);
-        });
-      }
+        if ('d' in i && /NaN|Infinity/.test(i.d)) return [i.d];
+        return nums.filter((v, k) => !(v > -8 && v < (k % 2 ? d.h : d.w) + 8));
+      });
+      expect(wrong, id).toEqual([]);
     }
   });
   it('se si muove una leva, quello che non cambia resta fermo', () => {

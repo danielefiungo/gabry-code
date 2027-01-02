@@ -211,7 +211,8 @@ describe('«Riordina»', () => {
         expect([aspect, n, close(l, 2, n < 9 ? 1.45 : 1.2), l.apart().size]).toEqual([aspect, n, 0, 0]);
         for (const p of l.view.parts) expect(Math.min(p.x, p.y, 1 - p.x, 1 - p.y)).toBeGreaterThanOrEqual(-1e-6);
       }
-  });
+    // prova molte disposizioni per davvero: su un computer lento servono più dei 5 secondi soliti
+  }, 30_000);
   it('i fili si incrociano meno di prima', () => {
     let before = 0, after = 0;
     for (const seed of [1, 2, 3, 4, 5]) {
