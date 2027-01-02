@@ -2,7 +2,7 @@
   import type { Bit, Piece } from '../game/circuit';
   import { PAGES, RECAP, opening, rowOf, type Lock, type Page } from '../notes/pages';
   import { COLOR, Pad } from '../notes/pencil';
-  import { PLANS, answer, sketch } from '../notes/plans';
+  import { PLANS, answer, sketch, type Plan } from '../notes/plans';
   import { SKETCHES } from '../notes/sketches';
   import Drawing from './Drawing.svelte';
   import Truth from './Truth.svelte';
@@ -37,12 +37,12 @@
   const table = $derived(page.blocks.some((b) => b.table && has(b.lock)));
   /** c'è una riga cerchiata? Nelle storie manca se si è mossa una leva di testa propria */
   const ringed = $derived(page.blocks.some((b) => b.table && has(b.lock) && (!b.table.story || rowOf(b.table.story, moves) >= 0)));
-  const hint = $derived(!ringed && table ? 'Tocca una riga, o una leva.' : table ? 'Tocca un’altra riga, o una leva.' : page.buttons ? 'Tocca il pulsante: il disegno cambia.' : 'Tocca le leve: il disegno cambia.');
+  const hint = $derived(page.build ? `Tocca ${table ? 'una riga, o ' : ''}${page.touch ?? 'il pulsante: il LED risponde'}.` : !ringed && table ? 'Tocca una riga, o una leva.' : table ? 'Tocca un’altra riga, o una leva.' : page.buttons ? 'Tocca il pulsante: il disegno cambia.' : 'Tocca le leve: il disegno cambia.');
   const line = new Pad().line([2, 5], [298, 4], { c: COLOR.red, w: 2.6 }).ink;
   const squares = $props.id();
   const said = (id: keyof typeof PLANS) => {
-    const p = PLANS[id], out = answer(p, levers, past).slice(-p.lamps.length);
-    return `Disegno: ${p.lamps.map((l, i) => `${l.name} ${out[i] ? 'accesa' : 'spenta'}`).join(', ')}`;
+    const p: Plan = PLANS[id], out = answer(p, levers, past).slice(-p.lamps.length);
+    return `Disegno: ${p.lamps.map((l, i) => `${l.name} ${out[i] ? 'acces' : 'spent'}${p.real ? 'o' : 'a'}`).join(', ')}`;
   };
 </script>
 
@@ -50,7 +50,7 @@
   <div class="secret"><i>?</i><span>Si scopre al livello {levelOf(l)}</span><button onclick={() => onlevel(l)}>Vai al livello</button></div>
 {/snippet}
 
-<article class={{ sheet: true, secretpage: !open, dense: page.dense }} aria-label={open ? page.title : 'Pagina segreta'}>
+<article class={{ sheet: true, secretpage: !open, dense: page.dense, build: page.build }} aria-label={open ? page.title : 'Pagina segreta'}>
   <svg class="grid" aria-hidden="true"><pattern id={squares} width="0.65em" height="0.65em" patternUnits="userSpaceOnUse"><rect width="0.65em" height="0.05em" /><rect width="0.05em" height="0.65em" /></pattern><rect width="100%" height="100%" fill="url(#{squares})" /></svg>
   {#if !open}
     <h2>Pagina segreta</h2>
@@ -103,20 +103,21 @@
     {:else}
       <div class="blocks">
         {#each page.blocks as b}
-          <section class={{ wide: b.wide, curio: b.curio }}>
+          <section class={{ wide: b.wide, curio: b.curio, careful: b.careful }} style:--tall={b.tall}>
             <h3>{b.title}</h3>
             {#if has(b.lock)}
               {#if b.table}<Truth t={b.table} moves={live ? moves : undefined} onpick={live ? pick : undefined} />{/if}
               {#if b.plan}<Drawing d={sketch(PLANS[b.plan], levers, past)} label={said(b.plan)} onflip={flip} />{/if}
               {#if b.sketch}<Drawing d={SKETCHES[b.sketch]()} label={b.title ?? ''} />{/if}
               {#if b.steps}<ol class="steps">{#each b.steps as s}<li>{s}</li>{/each}</ol>{/if}
+              {#if b.trouble}<dl>{#each b.trouble as [see, look]}<div><dt>{see}:</dt> <dd>{look}</dd></div>{/each}</dl>{/if}
               {#if b.note}<p>{b.note}</p>{/if}
             {:else}{@render secret(b.lock!)}{/if}
           </section>
         {/each}
       </div>
       {#if page.real && has(page.late)}<p class="real"><b>Nella vita vera:</b> {page.real}</p>{/if}
-      {#if live}<p class="tip">{ringed ? 'I disegni mostrano la riga cerchiata.' : ''} <span>{hint}</span></p>{/if}
+      {#if live}<p class={{ tip: true, screen: page.build }}>{ringed && !page.build ? 'I disegni mostrano la riga cerchiata.' : ''} <span>{hint}</span></p>{/if}
     {/if}
   {/if}
   <span class="num">{number}</span>
@@ -155,6 +156,13 @@
   .curio::before { content: ''; position: absolute; left: 50%; top: -0.55em; width: 3.6em; height: 1.1em; translate: -50% 0; background: #e9d9a6c0; rotate: -2deg; }
   .curio h3 { margin-bottom: 0; }
   .blocks .curio p { margin-top: 0; }
+  /* un avviso vero: niente scotch, e un bordo rosso ripassato */
+  .careful { align-self: start; padding: calc(var(--q) * 0.8) 1.1em; border: 0.16em solid #d8452f; border-radius: 0.7em 1.1em 0.6em 1.2em; background: #fff5f0; }
+  .careful h3 { margin-bottom: 0; }
+  .blocks .careful p { margin-top: 0; }
+  dl { margin: 0; display: grid; gap: calc(var(--q) * 0.5); }
+  dt, dd { display: inline; margin: 0; }
+  dt { color: #d8452f; }
   .real { margin-top: calc(var(--q) * 2); }
   .real b { font-weight: 400; color: #d8452f; }
   .tip { margin-top: auto; padding-top: calc(var(--q) * 1.5); font-size: 0.94em; color: #6a6470; }
@@ -192,15 +200,20 @@
   }
   @container book (min-width: 560px) {
     .blocks, .recap { grid-template-columns: 1fr 1fr; }
+    .blocks section { grid-row: span var(--tall, 1); }
     .wide { grid-column: 1 / -1; }
     .contents { grid-auto-flow: column; grid-template-rows: repeat(var(--rows), auto); grid-auto-columns: 1fr; }
   }
   @media print {
     .dense { --fs: 2.26cqw; }
+    .build .blocks { row-gap: calc(var(--q) * 1.5); }
     .blocks, .recap { grid-template-columns: 1fr 1fr; }
+    .blocks section { grid-row: span var(--tall, 1); }
     .wide { grid-column: 1 / -1; }
     .contents { grid-auto-flow: column; grid-template-rows: repeat(var(--rows), auto); grid-auto-columns: 1fr; }
     /* «nuova!» serve solo a schermo, e sulla carta porterebbe via mezza riga */
-    .tip span, .secret button, li em { display: none; }
+    .tip span, .tip.screen, .secret button, li em { display: none; }
+    /* con quasi cinquanta pagine le righe dell'indice si stringono un poco, se no l'ultima esce dal foglio */
+    .contents button { padding-block: 0.06em; }
   }
 </style>

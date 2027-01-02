@@ -6,8 +6,8 @@ export type Shape = Gate | 'XOR';
 export const TINT: Record<Shape, string> = { AND: COLOR.coral, OR: COLOR.sky, NOT: COLOR.pink, NAND: COLOR.coral, XOR: COLOR.sky };
 const LEVER = [COLOR.lilac, COLOR.green, COLOR.orange, COLOR.sky];
 
-/** Sposta (e gira, se up: dall'alto in basso) i punti di un pezzo. */
-const frame = (x: number, y: number, up = false) => (dx: number, dy: number): P => (up ? [x - dy, y + dx] : [x + dx, y + dy]);
+/** Sposta (e gira, se up: dall'alto in basso) i punti di un pezzo. right: il comando arriva da destra invece che da sinistra. */
+const frame = (x: number, y: number, up = false, right = false) => (dx: number, dy: number): P => (up ? [x - (right ? -dy : dy), y + dx] : [x + dx, y + dy]);
 
 /** I morsetti, rispetto al centro: gli stessi nomi del simulatore (0 e 1 entrano, 2 esce). */
 export function port(kind: 'ponte' | 'transistor' | 'diodo' | Shape, k: 0 | 1 | 2, up = false): P {
@@ -72,8 +72,8 @@ export function bridge(p: Pad, x: number, y: number, i: number, closed: boolean,
 const white = (p: Pad, x: number, y: number, r: number) => p.mask(arc(x, y, r)).curve(arc(x, y, r));
 
 /** Il ponte senza mani: la strada passa in alto, lo stantuffo del comando arriva da sotto. */
-export function transistor(p: Pad, x: number, y: number, s: { closed: boolean; live: boolean; command: boolean; naughty: boolean; up?: boolean }) {
-  const at = frame(x, y, s.up), body = [at(-34, -30), at(34, -30), at(34, 28), at(-34, 28)];
+export function transistor(p: Pad, x: number, y: number, s: { closed: boolean; live: boolean; command: boolean; naughty: boolean; up?: boolean; right?: boolean }) {
+  const at = frame(x, y, s.up, s.right), body = [at(-34, -30), at(34, -30), at(34, 28), at(-34, 28)];
   p.fill(body, s.naughty ? COLOR.pink : COLOR.gray, { o: s.naughty ? 0.5 : 0.28 }).poly(body);
   p.wire(at(-36, -12), at(-20, -12), s.live || s.closed && s.live).wire(at(20, -12), at(36, -12), s.closed && s.live);
   const end = s.closed ? at(20, -12) : at(13, -27);

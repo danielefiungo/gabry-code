@@ -65,7 +65,7 @@ describe('il premio', () => {
   });
   it('ogni premio ha un disegno, parole corte, e una stella che si prende dopo quella della pagina', () => {
     const all = PAGES.filter((p) => p.prize);
-    expect(all.map((p) => p.id)).toEqual(PAGES.filter((p) => p.lock && p.id !== 'ripasso' && !p.invite).map((p) => p.id));
+    expect(all.map((p) => p.id)).toEqual(PAGES.filter((p) => p.lock && p.id !== 'ripasso' && !p.invite && !p.build).map((p) => p.id));
     expect(new Set(all.map((p) => p.prize!.title)).size).toBe(all.length);
     for (const p of all) {
       const { art, note, real, title, lock } = p.prize!;

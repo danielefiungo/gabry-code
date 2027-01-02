@@ -4,6 +4,7 @@ import { COLOR, Pad, arc, bend, rect, type P } from './pencil';
 import { simulate, type Bit, type Circuit, type State } from '../game/circuit';
 import { LEVELS } from '../game/levels';
 import type { Drawing } from './plans';
+import { shopping } from './workshop';
 
 const page = (w: number, h: number, f: (p: Pad) => void): Drawing => {
   const p = new Pad();
@@ -243,6 +244,12 @@ export const SKETCHES = {
     p.text('aria', 412, 30, { s: 16, a: 'start' }).text('cancella', 110, 194, word).text('vale 4', 318, 160, { s: 16, a: 'start' });
   }),
   ondaAria: () => waves(['colpo', 'aria', 'battiti'], air(), ['', '1', '2', '3', '4']),
+  /** i pezzi da comprare per il NOT vero */
+  spesaNot: () => page(300, 232, shopping(3, [['pile'], ['BC557'], ['LED']], [['pulsante'], ['330'], ['10.000']])),
+  spesaAndOr: () => page(398, 118, shopping(4, [['pile'], ['pulsante', 2], ['LED'], ['330']])),
+  spesaNand: () => page(300, 232, shopping(3, [['pile'], ['BC557', 2], ['LED']], [['pulsante', 2], ['330'], ['10.000', 2]])),
+  spesaAllarme: () => page(398, 232, shopping(4, [['pile'], ['BC547'], ['BC557'], ['LED']], [['pulsante', 2], ['330'], ['10.000', 4]])),
+  spesaLuci: () => page(300, 232, shopping(3, [['pile'], ['BC547', 2], ['LED', 2]], [['100 µF', 2], ['330', 2], ['10.000', 2]])),
   ondaConta: () => waves(['colpi', 'vale 1', 'vale 2', 'vale 4'], counted(), ['1', '2', '3', '4', '5', '6', '7', '0']),
 
   // ---------- gli ordini ----------

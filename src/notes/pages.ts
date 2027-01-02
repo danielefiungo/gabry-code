@@ -32,8 +32,14 @@ export interface Block {
   lock?: Lock;
   /** occupa tutta la larghezza */
   wide?: boolean;
+  /** è alto: di fianco ci stanno tanti riquadri, uno sotto l'altro */
+  tall?: 2;
   /** il riquadro delle curiosità, incollato come un biglietto */
   curio?: boolean;
+  /** un avviso di sicurezza, bordato di rosso */
+  careful?: boolean;
+  /** se non funziona: quello che si vede, e che cosa guardare */
+  trouble?: [string, string][];
 }
 /** Il premio: prima si scopre una cosa giocando, poi si viene a sapere come si chiama. */
 export interface Prize {
@@ -70,6 +76,10 @@ export interface Page {
   invite?: string;
   /** tante cose in una pagina: sulla carta si scrive più piccolo, se no non ci sta */
   dense?: boolean;
+  /** un circuito da costruire davvero, su due pagine affiancate: la 1 dice che cos'è, la 2 come si monta */
+  build?: 1 | 2;
+  /** che cosa si tocca in un circuito da costruire, e che cosa succede */
+  touch?: string;
   /** in fondo alla pagina, e la stella che serve per capirlo se non basta quella della pagina */
   real?: string;
   late?: Lock;
@@ -98,6 +108,12 @@ const TRUTH = 'La tabella di verità';
 const EXAMPLE = 'un esempio, un passo alla volta';
 const AGAIN = 'Rileggi i passi';
 
+// i circuiti da costruire davvero dicono più volte le stesse cose
+const PILES = 'Mai la presa di casa, e mai un filo da + a –: le pile scottano. Alla fine toglile.';
+const COPPER = 'Sotto, i cinque buchi di una colonna sono uniti. Il solco la divide in due. Le file + e – sono unite per lungo.';
+const SOLDER = 'Quando funziona, si salda';
+const SOLDERING = 'Togli le pile e rimetti i pezzi negli stessi buchi di una basetta millefori fatta come la breadboard. Si fa come nella pagina «Monta il tuo NOT»: il saldatore lo accende un adulto, che resta vicino. Occhiali, finestra aperta, stagno senza piombo, e alla fine si lavano le mani.';
+const BUTTONS = 'un pulsante: il LED risponde', LIGHTS = 'un LED: passa il turno all’altro';
 export const PAGES: Page[] = [
   { id: 'indice', title: 'Quaderno degli appunti', blocks: [] },
   {
@@ -610,6 +626,258 @@ export const PAGES: Page[] = [
     ],
     real: 'anche questo gioco è un programma: milioni di ordini, uno dopo l’altro.',
     dense: true,
+  },
+  {
+    id: 'and-or-veri', title: 'AND e OR veri', sub: 'da costruire sul tavolo, con un adulto', build: 1, touch: BUTTONS, dense: true, lock: ['led', 1], start: [1, 0], invite: 'Costruisci AND e OR',
+    rule: 'In fila servono tutti e due. Affiancati, ne basta uno.',
+    blocks: [
+      { title: 'Che cosa serve', sketch: 'spesaAndOr', wide: true, note: 'E una breadboard con quattro fili. Qui non si salda niente! Le fasce dicono quanto vale una resistenza: si leggono tenendo l’oro a destra. Quelle azzurre ne hanno cinque: guarda la bustina.' },
+      { title: 'AND: uno dopo l’altro', plan: 'andSchema', note: 'La corrente deve attraversare A, poi B, e tornare alle pile.' },
+      { title: 'OR: uno accanto all’altro', plan: 'orSchema', note: 'Due strade: la corrente passa da A, oppure da B.' },
+      { title: TRUTH, tall: 2, table: { levers: 2, cols: [['AND', 'andSchema', 0], ['OR', 'orSchema', 0]] }, note: '1 vuol dire premuto, oppure acceso.' },
+      { title: 'Il pulsante è un ponte', note: 'Finché lo premi è unito. Quando lo lasci, una molla lo riapre.' },
+      { title: 'A che serve la resistenza', note: 'Fa passare poca corrente. Senza, il LED si brucia in un attimo.' },
+      { title: 'Solo pile!', careful: true, wide: true, note: PILES },
+    ],
+  },
+  {
+    id: 'and-or-montati', title: 'Monta AND e OR', build: 2, touch: BUTTONS, dense: true, lock: ['led', 1], start: [1, 0],
+    blocks: [
+      { title: 'Prima l’AND', plan: 'andMontato', wide: true, note: COPPER },
+      {
+        title: 'Un pezzo alla volta', wide: true,
+        steps: [
+          'I pulsanti scavalcano il solco: A in e2, f2, e4, f4, e B in e6, f6, e8, f8.',
+          'La resistenza da 330 va da i8 a i12.',
+          'Il LED va in g12 e g13: la gamba lunga in g12.',
+          'I fili: da j2 a +, da h4 a h6, da j13 a –.',
+          'Le pile per ultime: rosso a +, nero a –. Premi A e B insieme: il LED si accende!',
+        ],
+      },
+      { title: 'E adesso diventa un OR', plan: 'orMontato' },
+      {
+        title: 'Basta spostare un filo',
+        steps: [
+          'Togli le pile.',
+          'Il filo che parte da h4 non va più in h6: infilalo in h8.',
+          'Aggiungi un filo da j6 a +.',
+          'Rimetti le pile: adesso basta un pulsante, A oppure B.',
+        ],
+      },
+      {
+        title: 'Se qualcosa non va', wide: true,
+        trouble: [
+          ['Resta spento', 'forse il LED è girato, o lo sono le pile. Poi ricontrolla ogni buco.'],
+          ['Nell’AND basta A', 'il filo che parte da h4 è finito in h8. Deve stare in h6.'],
+          ['Nell’OR funziona solo A', 'manca il filo da j6 a +.'],
+        ],
+      },
+    ],
+  },
+  {
+    id: 'not-vero', title: 'Un NOT vero', sub: 'da costruire sul tavolo, con un adulto', build: 1, dense: true, lock: ['dispettoso', 0], start: [0], invite: 'Costruiscilo davvero',
+    rule: 'Il pulsante dà solo l’ordine. La luce ce la mettono le pile.',
+    blocks: [
+      { title: 'Che cosa serve', sketch: 'spesaNot', note: 'E una breadboard con quattro fili. Le fasce dicono quanto vale una resistenza: si leggono tenendo l’oro a destra. Quelle azzurre ne hanno cinque: guarda la bustina.' },
+      { title: 'Lo schema', plan: 'notSchema' },
+      {
+        title: 'Un passo alla volta', wide: true,
+        steps: [
+          'Nessuno preme: al transistor dispettoso non arriva niente, e il suo ponte resta unito.',
+          'La corrente parte dalle pile, attraversa il ponte e accende il LED. Poi torna alle pile.',
+          'Premi: arriva l’ordine, il ponte si stacca e il LED si spegne. È un NOT!',
+        ],
+      },
+      { title: TRUTH, table: { levers: 1, heads: ['pulsante'], cols: [['LED', 'notSchema', 0]] }, note: '1 vuol dire premuto, oppure acceso.' },
+      { title: 'A che servono le resistenze', note: 'Quella da 330 fa passare poca corrente, se no il LED si brucia. Quella da 10.000 rimette il comando a zero quando lasci il pulsante.' },
+      { title: 'Il filo che nel gioco non si vede', wide: true, note: 'Nel gioco la corrente arriva alla lampada e basta, così il disegno è più semplice. Davvero deve sempre tornare alle pile: se il giro non si chiude, non si accende niente.' },
+      { title: 'Solo pile!', careful: true, wide: true, note: PILES },
+    ],
+  },
+  {
+    id: 'not-montato', title: 'Monta il tuo NOT', build: 2, dense: true, lock: ['dispettoso', 0], start: [0],
+    blocks: [
+      { title: 'Prima sulla breadboard, senza saldare', plan: 'notMontato', wide: true, note: COPPER },
+      {
+        title: 'Un pezzo alla volta',
+        steps: [
+          'Il pulsante scavalca il solco: e2, f2, e4, f4.',
+          'Il transistor va in g6, g7, g8: allarga piano le gambe. La faccia piatta guarda il solco.',
+          'La resistenza da 10.000 va da j7 alla fila –.',
+          'La resistenza da 330 va da i8 a i13.',
+          'Il LED va in g13 e g14: la gamba lunga in g13.',
+          'I fili: da i4 a i7, da j2 a +, da j6 a +, da j14 a –.',
+          'Le pile per ultime: rosso a +, nero a –. Il LED si accende. Ora premi!',
+        ],
+      },
+      {
+        title: 'Se qualcosa non va',
+        trouble: [
+          ['Resta spento', 'forse il LED è girato, o lo sono le pile. Poi ricontrolla ogni buco.'],
+          ['Fa poca luce', 'forse il transistor è girato, o le due resistenze sono scambiate.'],
+          ['Si accende solo se premi', 'è un BC547, il transistor normale. Serve il BC557.'],
+        ],
+      },
+      { title: 'Il saldatore scotta!', careful: true, wide: true, note: 'La punta supera i 300 gradi: lo accende un adulto, che resta vicino. Si posa solo nel suo supporto. Occhiali, finestra aperta, stagno senza piombo, e alla fine si lavano le mani.' },
+      {
+        title: 'E adesso si salda', wide: true,
+        steps: [
+          'Togli le pile. Rimetti i pezzi negli stessi buchi di una basetta millefori fatta come la breadboard.',
+          'Da sotto, scalda insieme la gamba e il suo anello di rame. Conta fino a due, poi tocca con lo stagno.',
+          'La goccia giusta è liscia, come una montagnola. Se è una pallina, scaldala ancora.',
+          'Taglia le gambe che avanzano, tenendole ferme. Rimetti le pile e prova.',
+        ],
+      },
+    ],
+  },
+  {
+    id: 'nand-vero', title: 'Un NAND vero', sub: 'da costruire sul tavolo, con un adulto', build: 1, touch: BUTTONS, dense: true, lock: ['dispettoso', 1], start: [0, 1], invite: 'Costruiscilo davvero',
+    rule: 'Due ponti dispettosi affiancati: il LED si spegne solo se li stacchi tutti e due.',
+    blocks: [
+      { title: 'Che cosa serve', sketch: 'spesaNand', note: 'E una breadboard con sei fili.' },
+      { title: TRUTH, table: { levers: 2, cols: [['LED', 'nandSchema', 0]] }, note: '1 vuol dire premuto, oppure acceso.' },
+      { title: 'Lo schema', plan: 'nandSchema', wide: true },
+      {
+        title: 'Un passo alla volta', wide: true,
+        steps: [
+          'Nessuno preme: i due ponti sono uniti, e il LED è acceso.',
+          'Premi un pulsante: il suo ponte si stacca, ma la corrente passa dall’altro. Il LED resta acceso.',
+          'Premi anche il secondo: si stacca l’ultimo ponte, e il LED si spegne. È un NAND!',
+        ],
+      },
+      { title: 'Sono due NOT', note: 'È il NOT di due pagine fa, montato due volte: i due ponti lavorano affiancati.' },
+      { title: 'Prova anche', note: 'Premi sempre A e B insieme, come se fossero un pulsante solo: il NAND si traveste da NOT.' },
+      { title: 'Solo pile!', careful: true, wide: true, note: PILES },
+    ],
+  },
+  {
+    id: 'nand-montato', title: 'Monta il tuo NAND', build: 2, touch: BUTTONS, dense: true, lock: ['dispettoso', 1], start: [0, 1],
+    blocks: [
+      { title: 'Prima sulla breadboard, senza saldare', plan: 'nandMontato', wide: true, note: COPPER },
+      {
+        title: 'Un pezzo alla volta', wide: true,
+        steps: [
+          'I pulsanti scavalcano il solco: A in e2, f2, e4, f4, e B in e8, f8, e10, f10.',
+          'I transistor vanno in g3, g4, g5 e in g9, g10, g11. Le facce piatte guardano il solco.',
+          'Le resistenze da 10.000 vanno da j4 alla fila –, e da j10 alla fila –.',
+          'La resistenza da 330 va da h11 a h15.',
+          'Il LED va in g15 e g16: la gamba lunga in g15.',
+          'I fili: da i5 a i11, da j16 a –, e da j2, j3, j8 e j9 alla fila +.',
+          'Le pile per ultime: rosso a +, nero a –. Il LED si accende. Premi A e B insieme: si spegne!',
+        ],
+      },
+      {
+        title: 'Se qualcosa non va', wide: true,
+        trouble: [
+          ['Resta spento', 'forse il LED è girato, o lo sono le pile. Poi ricontrolla ogni buco.'],
+          ['Fa poca luce', 'forse un transistor è girato, o hai scambiato le resistenze.'],
+          ['Si spegne con un pulsante solo', 'manca il filo da i5 a i11, oppure una resistenza da 10.000.'],
+          ['Resta acceso anche se premi A e B', 'uno dei due è un BC547. Servono due BC557.'],
+        ],
+      },
+      { title: SOLDER, careful: true, wide: true, note: SOLDERING },
+    ],
+  },
+  {
+    id: 'allarme-vero', title: 'Un allarme vero', sub: 'da costruire sul tavolo, con un adulto', build: 1, touch: BUTTONS, dense: true, lock: ['museo', 0], scene: 1, invite: 'Costruiscilo davvero',
+    rule: 'Premi e lascia: il LED se lo ricorda.',
+    blocks: [
+      { title: 'Che cosa serve', sketch: 'spesaAllarme', note: 'E una breadboard con cinque fili.' },
+      {
+        title: 'Una storia', note: 'Nelle righe 2 e 4 nessuno preme, ma il LED è diverso: conta quello che è successo prima.',
+        table: {
+          levers: 2, cols: [['LED', 'allarmeSchema', 0]],
+          story: [{ says: 'Premi A', levers: [1, 0] }, { says: 'Lasci A', levers: [0, 0] }, { says: 'Premi B', levers: [0, 1] }, { says: 'Lasci B', levers: [0, 0] }],
+        },
+      },
+      { title: 'Lo schema', plan: 'allarmeSchema', wide: true },
+      {
+        title: 'Un passo alla volta', wide: true,
+        steps: [
+          'Premi A: il LED si accende. Un po’ di corrente torna indietro, fino al comando del BC547.',
+          'Il BC547 si unisce, e porta a zero il comando del BC557. Lui è dispettoso: si unisce anche lui.',
+          'Lascia A: adesso la corrente passa dal BC557, e il giro continua da solo. Il LED resta acceso!',
+          'Premi B: il comando del BC547 va a zero, e il giro si interrompe. Il LED si spegne.',
+        ],
+      },
+      { title: 'Sono due NOT in fila', wide: true, note: 'Rovesciare due volte è come non rovesciare: quello che torna è uguale a quello che esce.' },
+      { title: 'Solo pile!', careful: true, wide: true, note: PILES },
+    ],
+  },
+  {
+    id: 'allarme-montato', title: 'Monta il tuo allarme', build: 2, touch: BUTTONS, dense: true, lock: ['museo', 0], start: [0, 0], past: [[1, 0]],
+    blocks: [
+      { title: 'Prima sulla breadboard, senza saldare', plan: 'allarmeMontato', wide: true, note: COPPER },
+      {
+        title: 'Un pezzo alla volta', wide: true,
+        steps: [
+          'I pulsanti scavalcano il solco: B in e2, f2, e4, f4, e A in e10, f10, e12, f12.',
+          'Il BC547 va in g3, g4, g5 e il BC557 in g8, g9, g10. Le facce piatte guardano il solco.',
+          'Il filo che torna indietro è una resistenza da 10.000: va da c4 a c10.',
+          'Le altre tre da 10.000 vanno da i5 a i9, da j4 alla fila –, e da j9 alla fila +.',
+          'La resistenza da 330 va da i10 a i14. Il LED va in g14 e g15: la gamba lunga in g14.',
+          'I fili: da j8 e j12 alla fila +, e da j2, j3 e j15 alla fila –.',
+          'Le pile per ultime: rosso a +, nero a –. Se il LED è già acceso, premi B. Poi premi A e lascia: se lo ricorda!',
+        ],
+      },
+      {
+        title: 'Se qualcosa non va', wide: true,
+        trouble: [
+          ['Resta spento anche mentre premi A', 'forse il LED è girato, o lo sono le pile.'],
+          ['Quando lasci A si spegne, o quasi', 'hai scambiato i due transistor, o il BC557 è girato, o manca la resistenza da c4 a c10.'],
+          ['Fa sempre poca luce', 'al posto della resistenza da 330 ce n’è una da 10.000.'],
+        ],
+      },
+      { title: SOLDER, careful: true, wide: true, note: SOLDERING },
+    ],
+  },
+  {
+    id: 'luci-vere', title: 'Due luci che lampeggiano', sub: 'da costruire sul tavolo, con un adulto', build: 1, touch: LIGHTS, dense: true, lock: ['freccia', 0], start: [0], invite: 'Costruiscilo davvero',
+    rule: 'Due NOT che si spengono a vicenda: una luce per volta.',
+    blocks: [
+      { title: 'Che cosa serve', sketch: 'spesaLuci', tall: 2, note: 'E una breadboard con quattro fili. La striscia del condensatore sta dalla parte della gamba corta.' },
+      { title: 'Il turno', table: { levers: 1, heads: ['turno'], cols: [['primo LED', 'luciSchema', 0], ['secondo LED', 'luciSchema', 1]] }, note: 'Nessuno preme niente: il turno cambia da solo, all’incirca ogni mezzo secondo.' },
+      { title: 'Prova anche', note: 'Con due condensatori da 47 µF, che sono secchielli più piccoli, le luci corrono il doppio.' },
+      { title: 'Lo schema', plan: 'luciSchema', wide: true },
+      {
+        title: 'Un passo alla volta', wide: true,
+        steps: [
+          'Un transistor si unisce: accende il suo LED, e tiene staccato l’altro.',
+          'Il condensatore è come un secchiello: la resistenza da 10.000 lo riempie piano piano.',
+          'Quando è pieno si unisce l’altro transistor: il suo LED si accende, e il primo si spegne.',
+          'Adesso si riempie l’altro secchiello, e si ricomincia: batte il tempo, come la freccia dell’auto.',
+        ],
+      },
+      { title: 'Solo pile!', careful: true, wide: true, note: PILES },
+    ],
+  },
+  {
+    id: 'luci-montate', title: 'Monta le tue due luci', build: 2, touch: LIGHTS, dense: true, lock: ['freccia', 0], start: [0],
+    blocks: [
+      { title: 'Prima sulla breadboard, senza saldare', plan: 'luciMontate', wide: true, note: COPPER },
+      {
+        title: 'Un pezzo alla volta', wide: true,
+        steps: [
+          'I transistor vanno in g5, g6, g7 e in g10, g11, g12. Le facce piatte guardano il solco.',
+          'Un LED va in g2 e g3: la gamba lunga in g2. L’altro va in g16 e g17: la gamba lunga in g17.',
+          'Le resistenze da 330 vanno da i3 a i7, e da i12 a i16.',
+          'Le resistenze da 10.000 vanno da j6 alla fila +, e da j11 alla fila +.',
+          'Un condensatore ha la gamba lunga in f7 e la corta in f11. L’altro ha la lunga in f12 e la corta in f6. Le gambe non si devono toccare fra loro.',
+          'I fili: da j2 e j17 alla fila +, e da j5 e j10 alla fila –.',
+          'Le pile per ultime: rosso a +, nero a –. Le due luci si danno il cambio!',
+        ],
+      },
+      {
+        title: 'Se qualcosa non va', wide: true,
+        trouble: [
+          ['Tutto spento', 'forse le pile sono girate, o i transistor sono dei BC557. Servono due BC547.'],
+          ['Accese tutte e due, ferme', 'un condensatore non è nei suoi buchi.'],
+          ['Una accesa e una spenta, ferme', 'il LED spento è girato, o manca una resistenza da 10.000.'],
+          ['Una fa solo un lampo', 'un transistor è girato.'],
+        ],
+      },
+      { title: SOLDER, careful: true, wide: true, note: SOLDERING },
+    ],
   },
   { id: 'ripasso', title: 'Ripasso', lock: ['and', 0], dense: true, blocks: [] },
   { id: 'invenzione', title: 'La mia invenzione', blocks: [] },

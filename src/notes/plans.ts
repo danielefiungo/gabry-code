@@ -3,6 +3,7 @@
 import { LEVERS, ROWS, currents, isGate, isLever, isMachine, isTransistor, simulate, type Bit, type Circuit, type Piece, type Run } from '../game/circuit';
 import * as draw from './parts';
 import { COLOR, Pad, type Ink, type P } from './pencil';
+import { alarmOnBoard, alarmOnPaper, andOnBoard, andOnPaper, blinkOnBoard, blinkOnPaper, nandOnBoard, nandOnPaper, notOnBoard, notOnPaper, orOnBoard, orOnPaper, type Ball, type Real } from './workshop';
 
 export interface Lamp { id: string; at: P; name: string; look?: 'bell' | 'green' | 'red'; /** il nome sta di fianco, non sotto */ side?: boolean }
 export interface Plan {
@@ -37,6 +38,8 @@ export interface Plan {
   words?: [string, number, number][];
   /** intestazioni delle leve nella tabella */
   heads?: string[];
+  /** un circuito da costruire davvero: si disegna a modo suo, ma se il LED è acceso lo dice sempre il simulatore */
+  real?: (p: Pad, now: Real) => Ball[];
 }
 
 function wiring(plan: Plan, levers: Bit[]): { circuit: Circuit; levers: Bit[] } {
@@ -66,6 +69,7 @@ export interface Drawing { w: number; h: number; ink: Ink[]; /** le leve da tocc
 export function sketch(plan: Plan, levers: Bit[], past: Bit[][] = []): Drawing {
   const p = new Pad(), balls: Drawing['balls'] = [], { circuit, levers: on, run } = play(plan, levers, past);
   const flow = currents(circuit, on, run), v = run.values;
+  if (plan.real) return { w: plan.w, h: plan.h, balls: plan.real(p, { down: on.map((x) => x === 1), lit: plan.lamps.map((l) => v[l.id] === 1) }), ink: p.ink };
   const ball = (i: number, at: P, next: P) => {
     if (!balls.some((b) => b.x === at[0] && b.y === at[1])) balls.push({ x: at[0], y: at[1], i, flat: next[1] === at[1] });
     const l = Math.hypot(next[0] - at[0], next[1] - at[1]) || 1;
@@ -162,6 +166,20 @@ export function sketch(plan: Plan, levers: Bit[], past: Bit[][] = []): Drawing {
 
 // ---------- gli schemi ----------
 const LAMP = (x: number, y: number, name = 'lampada'): Lamp[] => [{ id: 'L', at: [x, y], name }];
+/** un NOT vero, con un transistor solo: sulla carta e sulla breadboard è lo stesso circuito */
+/** Un circuito vero: le misure, come si disegna, e di che cosa è fatto per il simulatore. */
+const realPlan = (parts: Piece[], wires: string[], more: Partial<Plan> = {}) => (w: number, h: number, real: Plan['real']): Plan => ({
+  w, h, real, levers: 2, parts: parts.map((t) => [t, 0, 0]), battery: [0, 0], lamps: [{ id: 'L', at: [0, 0], name: 'LED' }], wires: wires.map((x) => [x]), ...more,
+});
+const realNot = realPlan(['PNP'], ['P>p1:0', 'A>p1:1', 'p1>L'], { levers: 1, heads: ['pulsante'] });
+// un pulsante è un ponte che si unisce quando lo si preme, come un transistor con il suo comando
+const realAnd = realPlan(['NPN', 'NPN'], ['P>p1:0', 'A>p1:1', 'p1>p2:0', 'B>p2:1', 'p2>L']);
+const realOr = realPlan(['NPN', 'NPN'], ['P>p1:0', 'A>p1:1', 'P>p2:0', 'B>p2:1', 'p1>L', 'p2>L']);
+const realNand = realPlan(['PNP', 'PNP'], ['P>p1:0', 'A>p1:1', 'P>p2:0', 'B>p2:1', 'p1>L', 'p2>L']);
+// quello che esce torna indietro se B non è premuto; il LED è acceso se c'è il ricordo, oppure finché si preme A
+const realAlarm = realPlan(['OR', 'PNP'], ['A>p1:0', 'p2>p1:1', 'p1>p2:0', 'B>p2:1', 'p1>L'], { memory: true });
+// la leva è il turno: 0 il primo LED, 1 il secondo
+const realBlink = realPlan(['PNP', 'NPN'], ['P>p1:0', 'A>p1:1', 'P>p2:0', 'A>p2:1', 'p1>L', 'p2>M'], { levers: 1, heads: ['turno'], lamps: [{ id: 'L', at: [0, 0], name: 'primo LED' }, { id: 'M', at: [0, 0], name: 'secondo LED' }] });
 /** le lampade che scrivono un numero, con il valore scritto di fianco */
 const worth = (name: string, id: string) => (at: P, as = id): Lamp => ({ id: as, at, name, side: true });
 const four = worth('vale 4', 'L1'), two = worth('vale 2', 'L2'), one = worth('vale 1', 'L2');
@@ -451,4 +469,18 @@ export const PLANS = {
     words: [['chiave', 36, 65], ['cuore', 78, 20]],
     wires: [['A>p1:0'], ['C>p1:1', [[80, 142], [80, 116]]], ['p1>p2:1'], ['B>p2:0', [[196, 28], [196, 80]]], ['p2>L']],
   },
+
+  // ---------- da costruire davvero ----------
+  notSchema: realNot(306, 256, notOnPaper),
+  notMontato: realNot(468, 274, notOnBoard),
+  andSchema: realAnd(330, 204, andOnPaper),
+  andMontato: realAnd(468, 274, andOnBoard),
+  orSchema: realOr(330, 204, orOnPaper),
+  orMontato: realOr(468, 274, orOnBoard),
+  nandSchema: realNand(430, 232, nandOnPaper),
+  nandMontato: realNand(520, 274, nandOnBoard),
+  allarmeSchema: realAlarm(494, 262, alarmOnPaper),
+  allarmeMontato: realAlarm(520, 274, alarmOnBoard),
+  luciSchema: realBlink(462, 264, blinkOnPaper),
+  luciMontate: realBlink(546, 274, blinkOnBoard),
 } satisfies Record<string, Plan>;
